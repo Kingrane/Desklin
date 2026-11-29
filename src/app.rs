@@ -28,7 +28,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use crate::bubble::Bubble;
 use crate::config::{Config, Paths};
-use crate::pet::{self, DrawCtx, Pet, ProceduralKind};
+use crate::pet::{self, DrawCtx, Pet, PetKind, ProceduralKind};
 use crate::pet_loader::{self, PetEntry};
 use crate::phrases::Phrases;
 use crate::renderer::{Canvas, Layered};
@@ -96,6 +96,7 @@ pub struct App {
     hidden: bool,
     jumping: bool,
     jump_start: u64,
+    pending_phrase: Option<String>,
     gaze: Option<usize>,
     timer_interval: u32,
 }
@@ -201,7 +202,11 @@ pub fn run() -> Result<(), String> {
 fn layout(pet: &Pet, scale: f32) -> (i32, i32, i32) {
     let width = (pet.width as f32 * scale).round().max(1.0) as i32;
     let height = (pet.height as f32 * scale).round().max(1.0) as i32;
-    let pad = (height as f32 * 0.28).ceil().max(8.0) as i32;
+    let pad = if matches!(&pet.kind, PetKind::Sprite { .. }) {
+        0
+    } else {
+        (height as f32 * 0.28).ceil().max(8.0) as i32
+    };
     (width, height, pad)
 }
 
@@ -242,6 +247,10 @@ impl App {
         let scale = config.scale.clamp(0.5, 1.5);
         config.scale = scale;
         let (disp_w, disp_h, pad) = layout(&pet, scale);
+        let legacy_h = (pet.original_height() as f32 * scale).round() as i32;
+        let legacy_pad = (legacy_h as f32 * 0.28).ceil().max(8.0) as i32;
+        let legacy_window_h = legacy_h + legacy_pad;
+        let bottom_inset = (pet.idle_bottom as f32 * scale).round() as i32;
         let canvas = Canvas::new(disp_w, disp_h + pad);
         let layered = Layered::new(hwnd, disp_w, disp_h + pad)?;
         let bubble = Bubble::new()?;
@@ -252,9 +261,22 @@ impl App {
             (Some(x), Some(y))
                 if unsafe { win::is_position_visible(x, y, disp_w, window_h) } =>
             {
-                unsafe { win::clamp_to_work_area(x, y, disp_w, window_h) }
+                unsafe {
+                    win::place_window(x, y, disp_w, window_h, legacy_window_h, bottom_inset)
+                }
             }
-            _ => unsafe { win::primary_bottom_right(disp_w, window_h) },
+            _ => {
+                let (x, y) = unsafe { win::primary_bottom_right(disp_w, window_h) };
+                unsafe {
+                    win::clamp_to_work_area_with_bottom(
+                        x,
+                        y + bottom_inset,
+                        disp_w,
+                        window_h,
+                        bottom_inset,
+                    )
+                }
+            }
         };
 
         Ok(Self {
@@ -282,6 +304,7 @@ impl App {
             hidden: false,
             jumping: false,
             jump_start: 0,
+            pending_phrase: None,
             gaze: None,
             timer_interval: IDLE_INTERVAL,
         })
@@ -366,6 +389,24 @@ impl App {
         }
     }
 
+    fn raise_pet(&self) {
+        unsafe {
+            SetWindowPos(
+                self.hwnd,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+        }
+    }
+
+    fn bubble_anchor_top(&self) -> i32 {
+        self.pad + (self.pet.idle_top as f32 * self.config.scale).round() as i32
+    }
+
     fn move_to(&mut self, x: i32, y: i32) {
         self.x = x;
         self.y = y;
@@ -381,9 +422,11 @@ impl App {
             );
         }
         if self.bubble.is_visible() {
-            let pet_rect = unsafe { win::window_rect(self.hwnd) };
+            let mut pet_rect = unsafe { win::window_rect(self.hwnd) };
+            pet_rect.top += self.bubble_anchor_top();
             let work = unsafe { win::work_area(self.hwnd) };
             self.bubble.reposition(pet_rect, work);
+            self.raise_pet();
         }
     }
 
@@ -513,10 +556,8 @@ impl App {
         if text.trim().is_empty() {
             return;
         }
-        let pet_rect = unsafe { win::window_rect(self.hwnd) };
-        let work = unsafe { win::work_area(self.hwnd) };
-        let dpi = unsafe { win::dpi_scale(self.hwnd) };
-        self.bubble.show(text, pet_rect, work, dpi, self.now_ms());
+        self.pending_phrase = Some(text.to_string());
+        self.flush_phrase();
     }
 
     pub fn set_scale(&mut self, scale: f32) {
@@ -789,9 +830,11 @@ impl App {
             SetWindowPos(self.hwnd, HWND_TOPMOST, x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
         }
         if self.bubble.is_visible() {
-            let pet_rect = unsafe { win::window_rect(self.hwnd) };
+            let mut pet_rect = unsafe { win::window_rect(self.hwnd) };
+            pet_rect.top += self.bubble_anchor_top();
             let work = unsafe { win::work_area(self.hwnd) };
             self.bubble.reposition(pet_rect, work);
+            self.raise_pet();
         }
     }
 
@@ -835,11 +878,24 @@ impl App {
         if text.trim().is_empty() {
             return;
         }
-        let pet_rect = unsafe { win::window_rect(self.hwnd) };
+        self.pending_phrase = Some(text);
+        self.flush_phrase();
+    }
+
+    fn flush_phrase(&mut self) {
+        if self.jumping {
+            return;
+        }
+        let Some(text) = self.pending_phrase.take() else {
+            return;
+        };
+        let mut pet_rect = unsafe { win::window_rect(self.hwnd) };
+        pet_rect.top += self.bubble_anchor_top();
         let work = unsafe { win::work_area(self.hwnd) };
         let dpi = unsafe { win::dpi_scale(self.hwnd) };
         let now = self.now_ms();
         self.bubble.show(&text, pet_rect, work, dpi, now);
+        self.raise_pet();
     }
 
     fn tick(&mut self) {
@@ -850,6 +906,7 @@ impl App {
         if self.jumping && now.saturating_sub(self.jump_start) >= jump_ms {
             self.jumping = false;
             self.refresh_timer();
+            self.flush_phrase();
         }
         self.gaze = if !self.jumping
             && !self.dragging

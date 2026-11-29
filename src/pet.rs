@@ -54,6 +54,8 @@ pub struct Pet {
     pub name: String,
     pub width: u32,
     pub height: u32,
+    pub idle_top: i32,
+    pub idle_bottom: i32,
     pub kind: PetKind,
 }
 
@@ -63,7 +65,16 @@ impl Pet {
             name: kind.name().to_string(),
             width: 192,
             height: 208,
+            idle_top: 0,
+            idle_bottom: 0,
             kind: PetKind::Procedural(kind),
+        }
+    }
+
+    pub fn original_height(&self) -> i32 {
+        match &self.kind {
+            PetKind::Sprite { .. } => 208,
+            _ => self.height as i32,
         }
     }
 

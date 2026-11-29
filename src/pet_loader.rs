@@ -188,10 +188,56 @@ fn build_codex(img: RgbaImage, name: String) -> Result<Pet, String> {
         }
     }
 
+    let (frame_w, frame_h, idle_top, idle_bottom) = match sprite_bounds(&frames) {
+        Some((x0, _, w, _)) => {
+            let idle_y = vertical_bounds(&frames, &idle);
+            let ground = idle_y.map(|(_, bottom)| bottom);
+            let jump_shift = match (ground, vertical_bounds(&frames, &jump)) {
+                (Some(ground), Some((_, bottom))) => ground as i32 - bottom as i32,
+                _ => 0,
+            };
+            let gaze_shift = match (
+                ground,
+                gaze.as_ref().and_then(|g| vertical_bounds(&frames, g)),
+            ) {
+                (Some(ground), Some((_, bottom))) => ground as i32 - bottom as i32,
+                _ => 0,
+            };
+            let mut groups: Vec<(&[usize], i32)> = vec![(&idle, 0), (&jump, jump_shift)];
+            if let Some(g) = &gaze {
+                groups.push((g.as_slice(), gaze_shift));
+            }
+            let mut top = i32::MAX;
+            let mut shifts = vec![0i32; frames.len()];
+            for (indices, shift) in &groups {
+                for &index in indices.iter() {
+                    shifts[index] = *shift;
+                }
+                if let Some((min_y, _)) = vertical_bounds(&frames, indices) {
+                    top = top.min(min_y as i32 + shift);
+                }
+            }
+            if top == i32::MAX {
+                top = 0;
+            }
+            let ground = ground.unwrap_or(CELL_H - 1) as i32;
+            let out_h = (ground - top + 1).max(1) as u32;
+            for (index, frame) in frames.iter_mut().enumerate() {
+                frame.pixels = crop_frame(&frame.pixels, x0, w, top, out_h, shifts[index]);
+            }
+            let idle_top = idle_y.map(|(min_y, _)| min_y as i32 - top).unwrap_or(0);
+            let idle_bottom = ground - (top + out_h as i32 - 1);
+            (w, out_h, idle_top, idle_bottom)
+        }
+        None => (CELL_W, CELL_H, 0, 0),
+    };
+
     Ok(Pet {
         name,
-        width: CELL_W,
-        height: CELL_H,
+        width: frame_w,
+        height: frame_h,
+        idle_top,
+        idle_bottom,
         kind: PetKind::Sprite {
             frames,
             idle,
@@ -226,6 +272,8 @@ fn static_pet(img: RgbaImage, name: String) -> Pet {
         name,
         width,
         height,
+        idle_top: 0,
+        idle_bottom: 0,
         kind: PetKind::Static {
             frame: Frame {
                 pixels: img.into_raw(),
@@ -295,6 +343,8 @@ fn load_gif(path: &Path, name: String) -> Result<Pet, String> {
         name,
         width,
         height,
+        idle_top: 0,
+        idle_bottom: 0,
         kind: PetKind::Gif {
             frames,
             total_ms: total_ms.max(1),
@@ -336,6 +386,74 @@ fn crop_cell(img: &RgbaImage, col: u32, row: u32) -> Vec<u8> {
         let dst_start = (r * CELL_W * 4) as usize;
         out[dst_start..dst_start + row_bytes]
             .copy_from_slice(&src[src_start..src_start + row_bytes]);
+    }
+    out
+}
+
+fn sprite_bounds(frames: &[Frame]) -> Option<(u32, u32, u32, u32)> {
+    let (mut min_x, mut min_y) = (CELL_W, CELL_H);
+    let (mut max_x, mut max_y) = (0, 0);
+    let mut found = false;
+    for frame in frames {
+        for y in 0..CELL_H {
+            for x in 0..CELL_W {
+                if frame.pixels[((y * CELL_W + x) * 4 + 3) as usize] > 8 {
+                    found = true;
+                    min_x = min_x.min(x);
+                    min_y = min_y.min(y);
+                    max_x = max_x.max(x);
+                    max_y = max_y.max(y);
+                }
+            }
+        }
+    }
+    if !found {
+        return None;
+    }
+    Some((min_x, min_y, max_x - min_x + 1, max_y - min_y + 1))
+}
+
+fn vertical_bounds(frames: &[Frame], indices: &[usize]) -> Option<(u32, u32)> {
+    let mut min_y = CELL_H;
+    let mut max_y = 0;
+    let mut found = false;
+    for &index in indices {
+        let pixels = &frames[index].pixels;
+        for y in 0..CELL_H {
+            let row = (y * CELL_W * 4) as usize;
+            let mut hit = false;
+            for x in 0..CELL_W {
+                if pixels[row + (x * 4 + 3) as usize] > 8 {
+                    hit = true;
+                    break;
+                }
+            }
+            if hit {
+                found = true;
+                min_y = min_y.min(y);
+                max_y = max_y.max(y);
+            }
+        }
+    }
+    if found {
+        Some((min_y, max_y))
+    } else {
+        None
+    }
+}
+
+fn crop_frame(pixels: &[u8], x0: u32, w: u32, top: i32, h: u32, shift: i32) -> Vec<u8> {
+    let mut out = vec![0u8; (w * h * 4) as usize];
+    let row_bytes = (w * 4) as usize;
+    for y in 0..CELL_H {
+        let dst_y = y as i32 + shift - top;
+        if dst_y < 0 || dst_y >= h as i32 {
+            continue;
+        }
+        let src_start = ((y * CELL_W + x0) * 4) as usize;
+        let dst_start = (dst_y as u32 * w * 4) as usize;
+        out[dst_start..dst_start + row_bytes]
+            .copy_from_slice(&pixels[src_start..src_start + row_bytes]);
     }
     out
 }

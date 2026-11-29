@@ -20,7 +20,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SW_SHOWNORMAL,
 };
 
-const BOTTOM_OVERLAP: i32 = 16;
+const BOTTOM_OVERLAP: i32 = 8;
 
 pub fn wide(value: &str) -> Vec<u16> {
     value.encode_utf16().chain(std::iter::once(0)).collect()
@@ -152,6 +152,16 @@ pub unsafe fn is_position_visible(x: i32, y: i32, width: i32, height: i32) -> bo
 }
 
 pub unsafe fn clamp_to_work_area(x: i32, y: i32, width: i32, height: i32) -> (i32, i32) {
+    clamp_to_work_area_with_bottom(x, y, width, height, 0)
+}
+
+pub unsafe fn clamp_to_work_area_with_bottom(
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    bottom_inset: i32,
+) -> (i32, i32) {
     let width = width.max(1);
     let height = height.max(1);
     let rect = RECT {
@@ -163,9 +173,41 @@ pub unsafe fn clamp_to_work_area(x: i32, y: i32, width: i32, height: i32) -> (i3
     let monitor = MonitorFromRect(&rect, MONITOR_DEFAULTTONEAREST);
     let (work, area) = monitor_rects(monitor);
     let bottom_extra = (area.bottom - work.bottom).clamp(0, BOTTOM_OVERLAP);
+    let max_bottom = (work.bottom + bottom_extra + bottom_inset.max(0)).min(area.bottom);
     let max_x = (work.right - width).max(work.left);
-    let max_y = (work.bottom + bottom_extra - height).max(work.top);
+    let max_y = (max_bottom - height).max(work.top);
     (x.clamp(work.left, max_x), y.clamp(work.top, max_y))
+}
+
+pub unsafe fn place_window(
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    previous_height: i32,
+    bottom_inset: i32,
+) -> (i32, i32) {
+    let width = width.max(1);
+    let height = height.max(1);
+    let previous_height = previous_height.max(1);
+    let rect = RECT {
+        left: x,
+        top: y,
+        right: x + width,
+        bottom: y + previous_height,
+    };
+    let monitor = MonitorFromRect(&rect, MONITOR_DEFAULTTONEAREST);
+    let (work, area) = monitor_rects(monitor);
+    let bottom_extra = (area.bottom - work.bottom).clamp(0, BOTTOM_OVERLAP);
+    let max_bottom = (work.bottom + bottom_extra + bottom_inset.max(0)).min(area.bottom);
+    let max_y = (max_bottom - height).max(work.top);
+    let y = if y + previous_height >= work.bottom {
+        max_y
+    } else {
+        (y + previous_height - height).clamp(work.top, max_y)
+    };
+    let max_x = (work.right - width).max(work.left);
+    (x.clamp(work.left, max_x), y)
 }
 
 pub unsafe fn primary_bottom_right(width: i32, height: i32) -> (i32, i32) {

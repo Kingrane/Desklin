@@ -27,6 +27,7 @@ pub struct Bubble {
     shown_at: u64,
     visible: bool,
     font: Option<FontArc>,
+    peg: i32,
 }
 
 impl Bubble {
@@ -76,6 +77,7 @@ impl Bubble {
                 shown_at: 0,
                 visible: false,
                 font,
+                peg: 0,
             })
         }
     }
@@ -182,7 +184,7 @@ impl Bubble {
         let bh = self.canvas.height;
         let pet_w = pet.right - pet.left;
         let mut x = pet.left + pet_w / 2 - bw / 2;
-        let mut y = pet.top - bh - 2;
+        let mut y = pet.top - bh - 2 + self.peg;
         let min_x = work.left + 4;
         let max_x = work.right - bw - 4;
         if max_x >= min_x {
@@ -201,6 +203,7 @@ impl Bubble {
         let radius = 13.0 * dpi;
         let margin = 16.0 * dpi;
         let tail = 10.0 * dpi;
+        self.peg = margin.ceil() as i32;
         let max_text_width = 240.0 * dpi;
 
         let lines = match &self.font {
