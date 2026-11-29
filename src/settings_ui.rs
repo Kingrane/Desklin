@@ -549,12 +549,13 @@ unsafe extern "system" fn settings_proc(
                     }
                 }
                 ID_HELP if code == BN_CLICKED => {
-                    crate::win::message_box_info(
+                    crate::win::message_box_info_titled(
                         hwnd,
-                        "Как добавить питомца\n\n\
-                         1. Перетащите .zip, папку с питомцем, .gif или .png прямо на питомца.\n\
-                         2. Нажмите «Импорт из Codex» — DeskPet найдёт питомцев автоматически.\n\
-                         3. Нажмите «Открыть папку pets/» и положите туда папку с manifest.json или spritesheet.webp.\n\n\
+                        "Как добавить питомца",
+                        "Три способа добавить питомца:\n\n\
+                         1. Перетащите .zip, папку с питомцем,\n   .gif или .png прямо на питомца.\n\
+                         2. Нажмите «Импорт из Codex» —\n   DeskPet сам найдёт питомцев.\n\
+                         3. Нажмите «Открыть папку pets/» и положите\n   туда папку питомца. Внутри — manifest.json\n   или spritesheet.webp.\n\n\
                          После импорта питомец появится в списке «Питомец».",
                     );
                 }

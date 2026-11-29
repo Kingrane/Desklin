@@ -146,8 +146,12 @@ pub unsafe fn message_box_error(hwnd: HWND, text: &str) {
 }
 
 pub unsafe fn message_box_info(hwnd: HWND, text: &str) {
+    message_box_info_titled(hwnd, "DeskPet", text);
+}
+
+pub unsafe fn message_box_info_titled(hwnd: HWND, title: &str, text: &str) {
     let text = wide(text);
-    let title = wide("DeskPet");
+    let title = wide(title);
     MessageBoxW(hwnd, text.as_ptr(), title.as_ptr(), MB_OK | MB_ICONINFORMATION);
 }
 
