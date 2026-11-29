@@ -1,21 +1,26 @@
 use std::path::{Path, PathBuf};
 use std::ptr;
 
-use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, HWND, POINT, RECT,
+};
 use windows_sys::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, HMONITOR, MONITORINFO,
-    MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY,
+    GetMonitorInfoW, MonitorFromPoint, MonitorFromRect, MonitorFromWindow, HMONITOR,
+    MONITORINFO, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Threading::CreateMutexW;
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Shell::{
     DragFinish, DragQueryFileW, ShellExecuteW, HDROP,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetSystemMetrics, GetWindowRect, LoadIconW, MessageBoxW, HICON, IDI_APPLICATION,
-    MB_ICONERROR, MB_ICONINFORMATION, MB_OK, SM_CXSCREEN, SM_CYSCREEN, SM_CXVIRTUALSCREEN,
-    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_SHOWNORMAL,
+    FindWindowW, GetCursorPos, GetSystemMetrics, GetWindowRect, LoadIconW, MessageBoxW, HICON,
+    IDI_APPLICATION, MB_ICONERROR, MB_ICONINFORMATION, MB_OK, SM_CXSCREEN, SM_CYSCREEN,
+    SW_SHOWNORMAL,
 };
+
+const BOTTOM_OVERLAP: i32 = 16;
 
 pub fn wide(value: &str) -> Vec<u16> {
     value.encode_utf16().chain(std::iter::once(0)).collect()
@@ -28,6 +33,31 @@ pub unsafe fn app_icon() -> HICON {
         LoadIconW(ptr::null_mut(), IDI_APPLICATION)
     } else {
         icon
+    }
+}
+
+pub unsafe fn find_window(class_name: &str) -> HWND {
+    let class_name = wide(class_name);
+    FindWindowW(class_name.as_ptr(), ptr::null())
+}
+
+pub unsafe fn acquire_single_instance() -> Result<Option<HANDLE>, String> {
+    let name = wide(&format!(
+        "Local\\{}_SingleInstance",
+        crate::config::APP_NAME
+    ));
+    let handle = CreateMutexW(ptr::null(), 1, name.as_ptr());
+    if handle.is_null() {
+        return Err(format!(
+            "Не удалось создать мьютекс (код {})",
+            GetLastError()
+        ));
+    }
+    if GetLastError() == ERROR_ALREADY_EXISTS {
+        CloseHandle(handle);
+        Ok(None)
+    } else {
+        Ok(Some(handle))
     }
 }
 
@@ -76,58 +106,85 @@ pub unsafe fn work_area(hwnd: HWND) -> RECT {
 }
 
 pub unsafe fn primary_work_area() -> RECT {
+    primary_rects().0
+}
+
+unsafe fn primary_rects() -> (RECT, RECT) {
     let monitor = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
-    monitor_work(monitor)
+    monitor_rects(monitor)
 }
 
 unsafe fn monitor_work(monitor: HMONITOR) -> RECT {
+    monitor_rects(monitor).0
+}
+
+unsafe fn monitor_rects(monitor: HMONITOR) -> (RECT, RECT) {
     if !monitor.is_null() {
         let mut info: MONITORINFO = std::mem::zeroed();
         info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
         if GetMonitorInfoW(monitor, &mut info) != 0 {
-            return info.rcWork;
+            return (info.rcWork, info.rcMonitor);
         }
     }
-    RECT {
+    let screen = RECT {
         left: 0,
         top: 0,
         right: GetSystemMetrics(SM_CXSCREEN),
         bottom: GetSystemMetrics(SM_CYSCREEN),
-    }
+    };
+    (screen, screen)
 }
 
-pub unsafe fn virtual_screen() -> RECT {
-    let x = GetSystemMetrics(SM_XVIRTUALSCREEN);
-    let y = GetSystemMetrics(SM_YVIRTUALSCREEN);
-    let w = GetSystemMetrics(SM_CXVIRTUALSCREEN);
-    let h = GetSystemMetrics(SM_CYVIRTUALSCREEN);
-    RECT {
+pub unsafe fn is_position_visible(x: i32, y: i32, width: i32, height: i32) -> bool {
+    let width = width.max(1);
+    let height = height.max(1);
+    let rect = RECT {
         left: x,
         top: y,
-        right: x + w,
-        bottom: y + h,
-    }
+        right: x + width,
+        bottom: y + height,
+    };
+    let monitor = MonitorFromRect(&rect, MONITOR_DEFAULTTONEAREST);
+    let work = monitor_work(monitor);
+    let overlap_w = (rect.right.min(work.right) - rect.left.max(work.left)).max(0);
+    let overlap_h = (rect.bottom.min(work.bottom) - rect.top.max(work.top)).max(0);
+    overlap_w * 2 >= width && overlap_h * 2 >= height
 }
 
-pub unsafe fn clamp_position(x: i32, y: i32, width: i32, height: i32) -> (i32, i32) {
-    let screen = virtual_screen();
-    let margin = 32;
-    let min_x = screen.left - width + margin;
-    let max_x = screen.right - margin;
-    let min_y = screen.top;
-    let max_y = screen.bottom - margin;
-    let cx = if max_x < min_x {
-        screen.left
-    } else {
-        x.clamp(min_x, max_x)
+pub unsafe fn clamp_to_work_area(x: i32, y: i32, width: i32, height: i32) -> (i32, i32) {
+    let width = width.max(1);
+    let height = height.max(1);
+    let rect = RECT {
+        left: x,
+        top: y,
+        right: x + width,
+        bottom: y + height,
     };
-    let cy = if max_y < min_y {
-        screen.top
-    } else {
-        y.clamp(min_y, max_y)
-    };
-    let _ = height;
-    (cx, cy)
+    let monitor = MonitorFromRect(&rect, MONITOR_DEFAULTTONEAREST);
+    let (work, area) = monitor_rects(monitor);
+    let bottom_extra = (area.bottom - work.bottom).clamp(0, BOTTOM_OVERLAP);
+    let max_x = (work.right - width).max(work.left);
+    let max_y = (work.bottom + bottom_extra - height).max(work.top);
+    (x.clamp(work.left, max_x), y.clamp(work.top, max_y))
+}
+
+pub unsafe fn primary_bottom_right(width: i32, height: i32) -> (i32, i32) {
+    let (work, area) = primary_rects();
+    let width = width.max(1);
+    let height = height.max(1);
+    let bottom_extra = (area.bottom - work.bottom).clamp(0, BOTTOM_OVERLAP);
+    let x = (work.right - width - 24).max(work.left);
+    let y = (work.bottom + bottom_extra - height).max(work.top);
+    (x, y)
+}
+
+pub unsafe fn primary_center(width: i32, height: i32) -> (i32, i32) {
+    let work = primary_work_area();
+    let width = width.max(1);
+    let height = height.max(1);
+    let x = work.left + (work.right - work.left - width).max(0) / 2;
+    let y = work.top + (work.bottom - work.top - height).max(0) / 2;
+    (x, y)
 }
 
 pub unsafe fn dpi_scale(hwnd: HWND) -> f32 {
@@ -141,12 +198,12 @@ pub unsafe fn dpi_scale(hwnd: HWND) -> f32 {
 
 pub unsafe fn message_box_error(hwnd: HWND, text: &str) {
     let text = wide(text);
-    let title = wide("DeskPet");
+    let title = wide(crate::config::APP_NAME);
     MessageBoxW(hwnd, text.as_ptr(), title.as_ptr(), MB_OK | MB_ICONERROR);
 }
 
 pub unsafe fn message_box_info(hwnd: HWND, text: &str) {
-    message_box_info_titled(hwnd, "DeskPet", text);
+    message_box_info_titled(hwnd, crate::config::APP_NAME, text);
 }
 
 pub unsafe fn message_box_info_titled(hwnd: HWND, title: &str, text: &str) {

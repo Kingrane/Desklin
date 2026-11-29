@@ -1,10 +1,11 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::ptr;
 use std::sync::atomic::{AtomicPtr, Ordering};
 use std::time::Instant;
 
 use windows_sys::Win32::Foundation::{
-    ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, HWND, LPARAM, LRESULT, POINT, WPARAM,
+    CloseHandle, ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, HANDLE, HWND, LPARAM, LRESULT, POINT,
+    WPARAM,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Registry::{
@@ -14,11 +15,15 @@ use windows_sys::Win32::System::Registry::{
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows_sys::Win32::UI::Shell::{DragAcceptFiles, HDROP};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, LoadCursorW,
-    PostQuitMessage, RegisterClassW, SetTimer, SetWindowPos, TranslateMessage, HWND_TOPMOST,
-    IDC_ARROW, MSG, SWP_NOACTIVATE, SWP_NOSIZE, SWP_SHOWWINDOW, WM_CAPTURECHANGED, WM_CONTEXTMENU,
-    WM_DESTROY, WM_DROPFILES, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP, WM_TIMER,
-    WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
+    GetWindowLongPtrW, KillTimer, LoadCursorW, PostQuitMessage, RegisterClassW,
+    PostMessageW, SetWindowLongPtrW, SetTimer, SetWindowPos, ShowWindow, TranslateMessage,
+    GWL_EXSTYLE, HWND_TOPMOST, IDC_ARROW, MSG, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE,
+    SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE, WM_APP, WM_CAPTURECHANGED,
+    WM_CONTEXTMENU, WM_DESTROY, WM_DISPLAYCHANGE, WM_DROPFILES, WM_LBUTTONDBLCLK,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP, WM_TIMER, WNDCLASSW,
+    WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
 use crate::bubble::Bubble;
@@ -30,14 +35,26 @@ use crate::renderer::{Canvas, Layered};
 use crate::tray::{self, Tray};
 use crate::win;
 
-const PET_CLASS: &str = "DeskPetMain";
+const PET_CLASS: &str = "DesklinMain";
 const TIMER_ANIM: usize = 1;
 const IDLE_INTERVAL: u32 = 100;
 const ACTIVE_INTERVAL: u32 = 33;
 const AUTOSTART_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-const AUTOSTART_VALUE: &str = "DeskPet";
+const AUTOSTART_VALUE: &str = "Desklin";
+const LEGACY_AUTOSTART_VALUE: &str = "DeskPet";
+const WM_ALREADY_RUNNING: u32 = WM_APP + 2;
 
 static APP: AtomicPtr<App> = AtomicPtr::new(ptr::null_mut());
+
+struct SingleInstance(HANDLE);
+
+impl Drop for SingleInstance {
+    fn drop(&mut self) {
+        unsafe {
+            CloseHandle(self.0);
+        }
+    }
+}
 
 pub fn with_app<T>(f: impl FnOnce(&mut App) -> T) -> Option<T> {
     let ptr = APP.load(Ordering::Acquire);
@@ -65,6 +82,7 @@ pub struct App {
     selected: Option<usize>,
     config: Config,
     paths: Paths,
+    instance: Option<SingleInstance>,
     phrases: Phrases,
     tray: Tray,
     start: Instant,
@@ -75,6 +93,7 @@ pub struct App {
     pad: i32,
     press: Option<Press>,
     dragging: bool,
+    hidden: bool,
     jumping: bool,
     jump_start: u64,
     gaze: Option<usize>,
@@ -82,6 +101,25 @@ pub struct App {
 }
 
 pub fn run() -> Result<(), String> {
+    let paths = Paths::new()?;
+    let config = Config::load(&paths.config_path());
+    let single_instance = if config.single_instance {
+        match unsafe { win::acquire_single_instance()? } {
+            Some(handle) => Some(SingleInstance(handle)),
+            None => {
+                let existing = unsafe { win::find_window(PET_CLASS) };
+                if !existing.is_null() {
+                    unsafe {
+                        PostMessageW(existing, WM_ALREADY_RUNNING, 0, 0);
+                    }
+                }
+                return Ok(());
+            }
+        }
+    } else {
+        None
+    };
+
     unsafe {
         let hinst = GetModuleHandleW(ptr::null());
         if hinst.is_null() {
@@ -103,7 +141,7 @@ pub fn run() -> Result<(), String> {
         };
         RegisterClassW(&wc);
 
-        let title = win::wide("DeskPet");
+        let title = win::wide(crate::config::APP_NAME);
         let hwnd = CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
             class_name.as_ptr(),
@@ -123,7 +161,7 @@ pub fn run() -> Result<(), String> {
         }
         DragAcceptFiles(hwnd, 1);
 
-        let app = match App::new(hwnd) {
+        let app = match App::new(hwnd, paths, config, single_instance) {
             Ok(app) => app,
             Err(error) => {
                 DestroyWindow(hwnd);
@@ -174,10 +212,14 @@ fn collect_entries(pets_dir: &Path) -> Vec<PetEntry> {
 }
 
 impl App {
-    fn new(hwnd: HWND) -> Result<Self, String> {
-        let paths = Paths::new();
-        let _ = std::fs::create_dir_all(paths.pets_dir());
-        let mut config = Config::load(&paths.config_path());
+    fn new(
+        hwnd: HWND,
+        paths: Paths,
+        mut config: Config,
+        instance: Option<SingleInstance>,
+    ) -> Result<Self, String> {
+        std::fs::create_dir_all(paths.pets_dir())
+            .map_err(|error| format!("Не создаётся папка pets: {error}"))?;
         let phrases = Phrases::load(paths.phrases_path());
         let entries = collect_entries(&paths.pets_dir());
 
@@ -205,17 +247,14 @@ impl App {
         let bubble = Bubble::new()?;
         let tray = Tray::new(hwnd);
 
-        let work = unsafe { win::primary_work_area() };
+        let window_h = disp_h + pad;
         let (x, y) = match (config.x, config.y) {
-            (Some(x), Some(y)) => unsafe { win::clamp_position(x, y, disp_w, disp_h + pad) },
-            _ => unsafe {
-                win::clamp_position(
-                    work.right - disp_w - 40,
-                    work.bottom - (disp_h + pad) - 8,
-                    disp_w,
-                    disp_h + pad,
-                )
-            },
+            (Some(x), Some(y))
+                if unsafe { win::is_position_visible(x, y, disp_w, window_h) } =>
+            {
+                unsafe { win::clamp_to_work_area(x, y, disp_w, window_h) }
+            }
+            _ => unsafe { win::primary_bottom_right(disp_w, window_h) },
         };
 
         Ok(Self {
@@ -229,6 +268,7 @@ impl App {
             selected,
             config,
             paths,
+            instance,
             phrases,
             tray,
             start: Instant::now(),
@@ -239,6 +279,7 @@ impl App {
             pad,
             press: None,
             dragging: false,
+            hidden: false,
             jumping: false,
             jump_start: 0,
             gaze: None,
@@ -264,10 +305,12 @@ impl App {
         if shown == 0 {
             return Err("Не удалось показать окно питомца".to_string());
         }
+        self.apply_click_through_style();
         unsafe {
             SetTimer(self.hwnd, TIMER_ANIM, self.timer_interval, None);
         }
-        self.tray.set_tip(&format!("DeskPet — {}", self.pet.name));
+        self.tray
+            .set_tip(&format!("{} — {}", crate::config::APP_NAME, self.pet.name));
         self.save_config();
         Ok(())
     }
@@ -280,7 +323,7 @@ impl App {
         self.canvas.clear();
         let ctx = DrawCtx {
             now: self.now_ms(),
-            speed: self.config.animation_speed,
+            speed: self.config.effective_animation_speed(),
             jumping: self.jumping,
             jump_start: self.jump_start,
             gaze: self.gaze,
@@ -307,7 +350,7 @@ impl App {
         self.canvas.resize(width, height + pad);
         self.x = center_x - width / 2;
         self.y = bottom - (height + pad);
-        let (x, y) = unsafe { win::clamp_position(self.x, self.y, width, height + pad) };
+        let (x, y) = unsafe { win::clamp_to_work_area(self.x, self.y, width, height + pad) };
         self.x = x;
         self.y = y;
         unsafe {
@@ -320,6 +363,73 @@ impl App {
                 height + pad,
                 SWP_NOACTIVATE,
             );
+        }
+    }
+
+    fn move_to(&mut self, x: i32, y: i32) {
+        self.x = x;
+        self.y = y;
+        unsafe {
+            SetWindowPos(
+                self.hwnd,
+                HWND_TOPMOST,
+                x,
+                y,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+        }
+        if self.bubble.is_visible() {
+            let pet_rect = unsafe { win::window_rect(self.hwnd) };
+            let work = unsafe { win::work_area(self.hwnd) };
+            self.bubble.reposition(pet_rect, work);
+        }
+    }
+
+    fn apply_click_through_style(&mut self) {
+        let ex = unsafe { GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE) } as u32;
+        let ex = if self.config.click_through {
+            ex | WS_EX_TRANSPARENT
+        } else {
+            ex & !WS_EX_TRANSPARENT
+        };
+        unsafe {
+            SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, ex as isize);
+            SetWindowPos(
+                self.hwnd,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_FRAMECHANGED
+                    | SWP_NOACTIVATE
+                    | SWP_NOMOVE
+                    | SWP_NOSIZE
+                    | SWP_NOZORDER,
+            );
+        }
+    }
+
+    pub fn return_to_screen(&mut self) {
+        if self.hidden {
+            self.show_pet();
+        }
+        let (x, y) = unsafe { win::primary_center(self.canvas.width, self.canvas.height) };
+        self.move_to(x, y);
+        self.save_config();
+        self.jump();
+    }
+
+    pub fn on_display_change(&mut self) {
+        self.bubble.hide();
+        let width = self.canvas.width;
+        let height = self.canvas.height;
+        if !unsafe { win::is_position_visible(self.x, self.y, width, height) } {
+            let (x, y) = unsafe { win::primary_bottom_right(width, height) };
+            self.move_to(x, y);
+            self.save_config();
         }
     }
 
@@ -338,7 +448,8 @@ impl App {
         self.apply_layout();
         self.render();
         self.save_config();
-        self.tray.set_tip(&format!("DeskPet — {}", entry.name));
+        self.tray
+            .set_tip(&format!("{} — {}", crate::config::APP_NAME, entry.name));
         Ok(())
     }
 
@@ -381,7 +492,8 @@ impl App {
         self.apply_layout();
         self.render();
         self.save_config();
-        self.tray.set_tip(&format!("DeskPet — {}", entry.name));
+        self.tray
+            .set_tip(&format!("{} — {}", crate::config::APP_NAME, entry.name));
         Ok(())
     }
 
@@ -432,6 +544,93 @@ impl App {
         self.save_config();
     }
 
+    pub fn click_through(&self) -> bool {
+        self.config.click_through
+    }
+
+    pub fn set_click_through(&mut self, enabled: bool) {
+        if self.config.click_through == enabled {
+            return;
+        }
+        self.config.click_through = enabled;
+        if enabled {
+            if self.press.take().is_some() {
+                self.dragging = false;
+                unsafe {
+                    ReleaseCapture();
+                }
+                self.refresh_timer();
+            }
+        }
+        self.apply_click_through_style();
+        self.save_config();
+    }
+
+    pub fn single_instance(&self) -> bool {
+        self.config.single_instance
+    }
+
+    pub fn set_single_instance(&mut self, enabled: bool) -> Result<(), String> {
+        if self.config.single_instance == enabled {
+            return Ok(());
+        }
+        if enabled && self.instance.is_none() {
+            match unsafe { win::acquire_single_instance()? } {
+                Some(handle) => self.instance = Some(SingleInstance(handle)),
+                None => {
+                    return Err(format!(
+                        "Уже запущен другой экземпляр {}.",
+                        crate::config::APP_NAME
+                    ));
+                }
+            }
+        }
+        if !enabled {
+            self.instance = None;
+        }
+        self.config.single_instance = enabled;
+        self.save_config();
+        Ok(())
+    }
+
+    pub fn hidden(&self) -> bool {
+        self.hidden
+    }
+
+    pub fn hide_pet(&mut self) {
+        if self.hidden {
+            return;
+        }
+        self.hidden = true;
+        self.bubble.hide();
+        self.press = None;
+        self.dragging = false;
+        unsafe {
+            KillTimer(self.hwnd, TIMER_ANIM);
+            ShowWindow(self.hwnd, SW_HIDE);
+        }
+    }
+
+    pub fn show_pet(&mut self) {
+        if !self.hidden {
+            return;
+        }
+        self.hidden = false;
+        unsafe {
+            ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
+            SetTimer(self.hwnd, TIMER_ANIM, self.timer_interval, None);
+        }
+        self.render();
+    }
+
+    pub fn notify_already_running(&mut self) {
+        if self.hidden {
+            self.show_pet();
+        }
+        self.jump();
+        self.announce("Я уже тут!");
+    }
+
     pub fn set_follow_cursor(&mut self, follow: bool) {
         if self.config.follow_cursor == follow {
             return;
@@ -467,6 +666,14 @@ impl App {
         self.phrases.text()
     }
 
+    pub fn data_dir(&self) -> &Path {
+        self.paths.data_dir()
+    }
+
+    pub fn phrases_path(&self) -> PathBuf {
+        self.paths.phrases_path()
+    }
+
     pub fn save_phrases(&mut self, text: &str) -> Result<(), String> {
         self.phrases.set_text(text);
         self.phrases
@@ -484,6 +691,22 @@ impl App {
 
     pub fn handle_menu(&mut self, cmd: usize) -> Result<(), String> {
         match cmd {
+            tray::ID_RETURN => {
+                self.return_to_screen();
+                Ok(())
+            }
+            tray::ID_LOCK => {
+                self.set_click_through(!self.config.click_through);
+                Ok(())
+            }
+            tray::ID_HIDE => {
+                if self.hidden {
+                    self.show_pet();
+                } else {
+                    self.hide_pet();
+                }
+                Ok(())
+            }
             tray::ID_SETTINGS => crate::settings_ui::open(self),
             tray::ID_OPEN_PETS => {
                 let dir = self.paths.pets_dir();
@@ -553,7 +776,7 @@ impl App {
         }
 
         let (x, y) = unsafe {
-            win::clamp_position(
+            win::clamp_to_work_area(
                 win_x + dx,
                 win_y + dy,
                 self.canvas.width,
@@ -622,7 +845,8 @@ impl App {
     fn tick(&mut self) {
         let now = self.now_ms();
         let jump_ms =
-            (self.pet.jump_duration_ms() as f32 / self.config.animation_speed).round() as u64;
+            (self.pet.jump_duration_ms() as f32 / self.config.effective_animation_speed()).round()
+                as u64;
         if self.jumping && now.saturating_sub(self.jump_start) >= jump_ms {
             self.jumping = false;
             self.refresh_timer();
@@ -713,6 +937,14 @@ unsafe extern "system" fn pet_proc(
             }
             0
         }
+        WM_DISPLAYCHANGE => {
+            with_app(|app| app.on_display_change());
+            0
+        }
+        WM_ALREADY_RUNNING => {
+            with_app(|app| app.notify_already_running());
+            0
+        }
         WM_DROPFILES => {
             if let Some(path) = win::dropped_path(wparam as HDROP) {
                 match with_app(|app| app.import_path(&path)) {
@@ -729,6 +961,18 @@ unsafe extern "system" fn pet_proc(
             let event = lparam as u32;
             if event == WM_RBUTTONUP || event == WM_CONTEXTMENU {
                 tray::show_menu(hwnd);
+            } else if event == WM_LBUTTONDBLCLK {
+                let result = with_app(|app| {
+                    if app.hidden() {
+                        app.show_pet();
+                        Ok(())
+                    } else {
+                        crate::settings_ui::open(app)
+                    }
+                });
+                if let Some(Err(error)) = result {
+                    win::message_box_error(hwnd, &error);
+                }
             }
             0
         }
@@ -740,10 +984,19 @@ unsafe extern "system" fn pet_proc(
     }
 }
 
+fn autostart_command() -> Result<String, String> {
+    let exe = std::env::current_exe()
+        .map_err(|error| format!("Не найден путь к .exe: {error}"))?;
+    Ok(format!("\"{}\"", exe.display()))
+}
+
 pub fn autostart_enabled() -> bool {
+    let Ok(command) = autostart_command() else {
+        return false;
+    };
     let subkey = win::wide(AUTOSTART_KEY);
     let value = win::wide(AUTOSTART_VALUE);
-    let mut buffer = [0u16; 1024];
+    let mut buffer = vec![0u16; 32768];
     let mut size = (buffer.len() * std::mem::size_of::<u16>()) as u32;
     let status = unsafe {
         RegGetValueW(
@@ -756,14 +1009,17 @@ pub fn autostart_enabled() -> bool {
             &mut size,
         )
     };
-    status == ERROR_SUCCESS
+    if status != ERROR_SUCCESS {
+        return false;
+    }
+    let end = buffer.iter().position(|&value| value == 0).unwrap_or(buffer.len());
+    let registered = String::from_utf16_lossy(&buffer[..end]);
+    registered.trim().eq_ignore_ascii_case(command.trim())
 }
 
 pub fn set_autostart(enabled: bool) -> Result<(), String> {
     let command = if enabled {
-        let exe = std::env::current_exe()
-            .map_err(|error| format!("Не найден путь к .exe: {error}"))?;
-        Some(format!("\"{}\"", exe.display()))
+        Some(autostart_command()?)
     } else {
         None
     };
@@ -782,6 +1038,11 @@ pub fn set_autostart(enabled: bool) -> Result<(), String> {
     };
     if status != ERROR_SUCCESS {
         return Err(format!("Не удалось открыть ключ автозапуска (код {status})"));
+    }
+
+    let legacy = win::wide(LEGACY_AUTOSTART_VALUE);
+    unsafe {
+        RegDeleteValueW(key, legacy.as_ptr());
     }
 
     let result = if let Some(command) = command {

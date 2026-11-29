@@ -17,6 +17,9 @@ pub const ID_SETTINGS: usize = 1000;
 pub const ID_OPEN_PETS: usize = 1001;
 pub const ID_RELOAD: usize = 1002;
 pub const ID_EXIT: usize = 1003;
+pub const ID_RETURN: usize = 1004;
+pub const ID_LOCK: usize = 1005;
+pub const ID_HIDE: usize = 1006;
 pub const ID_PET_BASE: usize = 2000;
 
 pub struct Tray {
@@ -34,7 +37,7 @@ impl Tray {
             nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
             nid.uCallbackMessage = WM_TRAY;
             nid.hIcon = crate::win::app_icon();
-            fill_tip(&mut nid.szTip, "DeskPet");
+            fill_tip(&mut nid.szTip, crate::config::APP_NAME);
             let added = Shell_NotifyIconW(NIM_ADD, &nid) != 0;
             Self { nid, added }
         }
@@ -89,9 +92,11 @@ pub fn show_menu(hwnd: HWND) {
             (
                 app.pet_menu_names(),
                 app.selected_pet_index(),
+                app.click_through(),
+                app.hidden(),
             )
         });
-        let (names, selected) = data.unwrap_or_default();
+        let (names, selected, click_through, hidden) = data.unwrap_or_default();
 
         let menu = CreatePopupMenu();
         let submenu = CreatePopupMenu();
@@ -121,6 +126,23 @@ pub fn show_menu(hwnd: HWND) {
 
         let choose = crate::win::wide("Выбрать питомца");
         AppendMenuW(menu, MF_POPUP, submenu as usize, choose.as_ptr());
+        AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
+
+        let back = crate::win::wide("Вернуть на экран");
+        AppendMenuW(menu, MF_STRING, ID_RETURN, back.as_ptr());
+        let mut lock_flags = MF_STRING;
+        if click_through {
+            lock_flags |= MF_CHECKED;
+        }
+        let lock = crate::win::wide("Зафиксировать (пропускать клики)");
+        AppendMenuW(menu, lock_flags, ID_LOCK, lock.as_ptr());
+        let hide_label = if hidden {
+            "Показать питомца"
+        } else {
+            "Скрыть питомца"
+        };
+        let hide = crate::win::wide(hide_label);
+        AppendMenuW(menu, MF_STRING, ID_HIDE, hide.as_ptr());
         AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
 
         let settings = crate::win::wide("Настройки");

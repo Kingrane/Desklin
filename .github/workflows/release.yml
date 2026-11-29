@@ -11,6 +11,8 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
+    env:
+      RUSTFLAGS: "-C target-feature=+crt-static"
     steps:
       - uses: actions/checkout@v4
 
@@ -20,12 +22,43 @@ jobs:
       - name: Build
         run: cargo +stable-x86_64-pc-windows-msvc build --release --target x86_64-pc-windows-msvc
 
-      - name: Rename binary
-        run: Copy-Item target\x86_64-pc-windows-msvc\release\deskpet.exe DeskPet.exe
+      - name: Prepare artifacts
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path package | Out-Null
+          Copy-Item "target\x86_64-pc-windows-msvc\release\desklin.exe" "Desklin.exe"
+          Copy-Item "Desklin.exe" "package\Desklin.exe"
+          Set-Content -Path "package\portable.txt" -Value "" -NoNewline -Encoding ascii
+          $quickstart = @(
+            "Desklin — быстрый старт",
+            "",
+            "1. Запусти Desklin.exe.",
+            "2. Если SmartScreen предупредит, нажми «Подробнее» → «Выполнить в любом случае».",
+            "3. Перетащи на питомца .zip, папку с питомцем, .gif или .png.",
+            "",
+            "Это портативная сборка: рядом с Desklin.exe уже лежит portable.txt,",
+            "поэтому config.json, phrases.txt и pets/ будут храниться в этой папке.",
+            "",
+            "Без portable.txt данные лежат в %APPDATA%\Desklin\.",
+            "",
+            "Подробности — в README на GitHub."
+          )
+          $quickstart | Set-Content -Path "package\QUICKSTART.txt" -Encoding UTF8
+          Compress-Archive -Path "package\*" -DestinationPath "Desklin-windows-x64-portable.zip" -Force
+
+          $files = @("Desklin.exe", "Desklin-windows-x64-portable.zip")
+          $sums = foreach ($file in $files) {
+            $hash = (Get-FileHash -Algorithm SHA256 -Path $file).Hash.ToLower()
+            "$hash  $file"
+          }
+          $sums | Set-Content -Path "SHA256SUMS.txt" -Encoding ascii
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          files: DeskPet.exe
+          files: |
+            Desklin.exe
+            Desklin-windows-x64-portable.zip
+            SHA256SUMS.txt
           fail_on_unmatched_files: true
           generate_release_notes: true

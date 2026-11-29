@@ -437,7 +437,7 @@ fn ensure_zip_dir(zip_path: &Path) -> Result<PathBuf, String> {
         meta.len(),
         modified
     );
-    let dir = std::env::temp_dir().join("deskpet").join(tag);
+    let dir = std::env::temp_dir().join("desklin").join(tag);
     if find_sheet(&dir, 2).is_some() {
         return Ok(dir);
     }

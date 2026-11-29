@@ -15,8 +15,8 @@ const NOSE: [u8; 4] = [217, 122, 106, 255];
 
 const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity type="win32" name="DeskPet" version="1.0.0.0" processorArchitecture="*"/>
-  <description>DeskPet</description>
+  <assemblyIdentity type="win32" name="Desklin" version="1.0.0.0" processorArchitecture="*"/>
+  <description>Desklin</description>
   <dependency>
     <dependentAssembly>
       <assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/>
@@ -52,7 +52,7 @@ fn main() {
     }
 
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
-    let icon_path = out_dir.join("deskpet.ico");
+    let icon_path = out_dir.join("desklin.ico");
     write_icon(&icon_path);
 
     let mut resource = winresource::WindowsResource::new();

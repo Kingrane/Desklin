@@ -33,7 +33,7 @@ impl Bubble {
     pub fn new() -> Result<Self, String> {
         unsafe {
             let hinst = GetModuleHandleW(ptr::null());
-            let class_name = crate::win::wide("DeskPetBubble");
+            let class_name = crate::win::wide("DesklinBubble");
             let wc = WNDCLASSW {
                 style: 0,
                 lpfnWndProc: Some(bubble_proc),

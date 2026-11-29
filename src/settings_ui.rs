@@ -33,11 +33,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 
-const SETTINGS_CLASS: &str = "DeskPetSettings";
+const SETTINGS_CLASS: &str = "DesklinSettings";
 const TBM_GETPOS: u32 = 1024;
 const SS_LEFT: u32 = 0;
 const WIDTH: i32 = 480;
-const HEIGHT: i32 = 520;
+const HEIGHT: i32 = 548;
 
 const ID_COMBO: usize = 4001;
 const ID_RELOAD_BTN: usize = 4002;
@@ -54,6 +54,8 @@ const ID_RESET: usize = 4012;
 const ID_ANIM_SPEED: usize = 4013;
 const ID_ANIM_SPEED_VALUE: usize = 4014;
 const ID_HELP: usize = 4015;
+const ID_SINGLE_INSTANCE: usize = 4016;
+const ID_CLICK_THROUGH: usize = 4017;
 
 pub fn open(app: &mut crate::app::App) -> Result<(), String> {
     unsafe {
@@ -94,7 +96,7 @@ pub fn open(app: &mut crate::app::App) -> Result<(), String> {
         AdjustWindowRectEx(&mut rect, style, 0, 0);
         let width = rect.right - rect.left;
         let height = rect.bottom - rect.top;
-        let title = crate::win::wide("Настройки — DeskPet");
+        let title = crate::win::wide(&format!("Настройки — {}", crate::config::APP_NAME));
 
         let hwnd = CreateWindowExW(
             0,
@@ -306,8 +308,8 @@ unsafe fn build_controls(parent: HWND, hinst: HINSTANCE, dpi: f32, app: &crate::
         (BS_AUTOCHECKBOX as u32) | WS_TABSTOP,
         0,
         s(16),
-        s(220),
-        s(340),
+        s(214),
+        s(448),
         s(24),
         ID_AUTOSTART,
         font,
@@ -323,9 +325,59 @@ unsafe fn build_controls(parent: HWND, hinst: HINSTANCE, dpi: f32, app: &crate::
         0,
     );
 
+    let single = add_control(
+        parent,
+        hinst,
+        "BUTTON",
+        "Один экземпляр (второй запуск не создаёт нового питомца)",
+        (BS_AUTOCHECKBOX as u32) | WS_TABSTOP,
+        0,
+        s(16),
+        s(240),
+        s(448),
+        s(24),
+        ID_SINGLE_INSTANCE,
+        font,
+    );
+    SendMessageW(
+        single,
+        BM_SETCHECK,
+        if app.single_instance() {
+            BST_CHECKED as usize
+        } else {
+            BST_UNCHECKED as usize
+        },
+        0,
+    );
+
+    let click_through = add_control(
+        parent,
+        hinst,
+        "BUTTON",
+        "Зафиксировать (пропускать клики)",
+        (BS_AUTOCHECKBOX as u32) | WS_TABSTOP,
+        0,
+        s(16),
+        s(266),
+        s(448),
+        s(24),
+        ID_CLICK_THROUGH,
+        font,
+    );
+    SendMessageW(
+        click_through,
+        BM_SETCHECK,
+        if app.click_through() {
+            BST_CHECKED as usize
+        } else {
+            BST_UNCHECKED as usize
+        },
+        0,
+    );
+
     add_control(
         parent, hinst, "STATIC", "Фразы (одна на строку):", SS_LEFT as u32, 0,
-        s(16), s(254), s(300), s(22), 0, font,
+        s(16), s(292), s(300), s(22), 0, font,
     );
 
     let phrases = add_control(
@@ -339,9 +391,9 @@ unsafe fn build_controls(parent: HWND, hinst: HINSTANCE, dpi: f32, app: &crate::
             | WS_TABSTOP,
         WS_EX_CLIENTEDGE,
         s(16),
-        s(278),
+        s(316),
         s(448),
-        s(150),
+        s(130),
         ID_PHRASES,
         font,
     );
@@ -350,7 +402,7 @@ unsafe fn build_controls(parent: HWND, hinst: HINSTANCE, dpi: f32, app: &crate::
 
     add_control(
         parent, hinst, "BUTTON", "Сохранить фразы", (BS_PUSHBUTTON as u32) | WS_TABSTOP, 0,
-        s(16), s(438), s(170), s(30), ID_SAVE, font,
+        s(16), s(452), s(170), s(30), ID_SAVE, font,
     );
     add_control(
         parent,
@@ -360,23 +412,53 @@ unsafe fn build_controls(parent: HWND, hinst: HINSTANCE, dpi: f32, app: &crate::
         (BS_PUSHBUTTON as u32) | WS_TABSTOP,
         0,
         s(194),
-        s(438),
+        s(452),
         s(190),
         s(30),
         ID_RESET,
+        font,
+    );
+    let data_path = format!("Данные: {}", app.data_dir().display());
+    add_control(
+        parent,
+        hinst,
+        "STATIC",
+        &data_path,
+        SS_LEFT as u32,
+        0,
+        s(16),
+        s(486),
+        s(448),
+        s(20),
+        0,
+        font,
+    );
+    let phrases_path = format!("Фразы: {}", app.phrases_path().display());
+    add_control(
+        parent,
+        hinst,
+        "STATIC",
+        &phrases_path,
+        SS_LEFT as u32,
+        0,
+        s(16),
+        s(506),
+        s(448),
+        s(20),
+        0,
         font,
     );
     add_control(
         parent,
         hinst,
         "STATIC",
-        "Фразы хранятся в phrases.txt рядом с .exe.",
+        "Питомцы: папка pets/ внутри папки данных.",
         SS_LEFT as u32,
         0,
         s(16),
-        s(474),
+        s(526),
         s(448),
-        s(22),
+        s(20),
         0,
         font,
     );
@@ -554,7 +636,7 @@ unsafe extern "system" fn settings_proc(
                         "Как добавить питомца",
                         "Три способа добавить питомца:\n\n\
                          1. Перетащите .zip, папку с питомцем,\n   .gif или .png прямо на питомца.\n\
-                         2. Нажмите «Импорт из Codex» —\n   DeskPet сам найдёт питомцев.\n\
+                         2. Нажмите «Импорт из Codex» —\n   Desklin сам найдёт питомцев.\n\
                          3. Нажмите «Открыть папку pets/» и положите\n   туда папку питомца. Внутри — manifest.json\n   или spritesheet.webp.\n\n\
                          После импорта питомец появится в списке «Питомец».",
                     );
@@ -626,6 +708,22 @@ unsafe extern "system" fn settings_proc(
                         SendMessageW(check, BM_SETCHECK, revert as usize, 0);
                         crate::win::message_box_error(hwnd, &error);
                     }
+                }
+                ID_SINGLE_INSTANCE if code == BN_CLICKED => {
+                    let check = GetDlgItem(hwnd, ID_SINGLE_INSTANCE as i32);
+                    let checked = SendMessageW(check, BM_GETCHECK, 0, 0) as u32 == BST_CHECKED;
+                    let result =
+                        crate::app::with_app(|app| app.set_single_instance(checked));
+                    if let Some(Err(error)) = result {
+                        let revert = if checked { BST_UNCHECKED } else { BST_CHECKED };
+                        SendMessageW(check, BM_SETCHECK, revert as usize, 0);
+                        crate::win::message_box_error(hwnd, &error);
+                    }
+                }
+                ID_CLICK_THROUGH if code == BN_CLICKED => {
+                    let check = GetDlgItem(hwnd, ID_CLICK_THROUGH as i32);
+                    let checked = SendMessageW(check, BM_GETCHECK, 0, 0) as u32 == BST_CHECKED;
+                    crate::app::with_app(|app| app.set_click_through(checked));
                 }
                 ID_COMBO if code == CBN_SELCHANGE => {
                     let combo = GetDlgItem(hwnd, ID_COMBO as i32);
