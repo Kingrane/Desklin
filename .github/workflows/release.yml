@@ -1,0 +1,31 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        run: rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal
+
+      - name: Build
+        run: cargo +stable-x86_64-pc-windows-msvc build --release --target x86_64-pc-windows-msvc
+
+      - name: Rename binary
+        run: Copy-Item target\x86_64-pc-windows-msvc\release\deskpet.exe DeskPet.exe
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: DeskPet.exe
+          fail_on_unmatched_files: true
+          generate_release_notes: true

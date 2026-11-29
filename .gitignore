@@ -1,0 +1,6 @@
+/target/
+/config.json
+/phrases.txt
+/pets/
+*.pdb
+.DS_Store
