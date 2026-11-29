@@ -97,6 +97,8 @@ pub struct App {
     jumping: bool,
     jump_start: u64,
     pending_phrase: Option<String>,
+    carry: i32,
+    carry_at: u64,
     gaze: Option<usize>,
     timer_interval: u32,
 }
@@ -305,6 +307,8 @@ impl App {
             jumping: false,
             jump_start: 0,
             pending_phrase: None,
+            carry: 0,
+            carry_at: 0,
             gaze: None,
             timer_interval: IDLE_INTERVAL,
         })
@@ -349,6 +353,7 @@ impl App {
             speed: self.config.effective_animation_speed(),
             jumping: self.jumping,
             jump_start: self.jump_start,
+            carry: self.carry,
             gaze: self.gaze,
             disp_w: self.disp_w,
             disp_h: self.disp_h,
@@ -824,6 +829,11 @@ impl App {
                 self.canvas.height,
             )
         };
+        let step = x - self.x;
+        if step != 0 {
+            self.carry = if step > 0 { 1 } else { -1 };
+            self.carry_at = self.now_ms();
+        }
         self.x = x;
         self.y = y;
         unsafe {
@@ -845,6 +855,7 @@ impl App {
         }
         let was_dragging = press.as_ref().map(|item| item.dragging).unwrap_or(false) || self.dragging;
         self.dragging = false;
+        self.carry = 0;
         self.refresh_timer();
         if press.is_none() {
             return;
@@ -861,6 +872,7 @@ impl App {
         if self.press.is_some() {
             self.press = None;
             self.dragging = false;
+            self.carry = 0;
             self.refresh_timer();
         }
     }
@@ -907,6 +919,9 @@ impl App {
             self.jumping = false;
             self.refresh_timer();
             self.flush_phrase();
+        }
+        if !self.dragging || now.saturating_sub(self.carry_at) > 150 {
+            self.carry = 0;
         }
         self.gaze = if !self.jumping
             && !self.dragging

@@ -37,6 +37,8 @@ pub enum PetKind {
         frames: Vec<Frame>,
         idle: Vec<usize>,
         jump: Vec<usize>,
+        run_right: Vec<usize>,
+        run_left: Vec<usize>,
         gaze: Option<Vec<usize>>,
         v2: bool,
     },
@@ -114,6 +116,7 @@ pub struct DrawCtx {
     pub speed: f32,
     pub jumping: bool,
     pub jump_start: u64,
+    pub carry: i32,
     pub gaze: Option<usize>,
     pub disp_w: i32,
     pub disp_h: i32,
@@ -123,6 +126,7 @@ pub struct DrawCtx {
 const NON_SPRITE_JUMP_MS: f32 = 620.0;
 const SPRITE_IDLE_MS: u64 = 180;
 const SPRITE_ACTIVE_MS: u64 = 110;
+const SPRITE_RUN_MS: u64 = 90;
 const OUTLINE: Color = Color(138, 82, 50, 255);
 const BODY: Color = Color(244, 166, 94, 255);
 const BELLY: Color = Color(255, 230, 200, 255);
@@ -139,13 +143,18 @@ pub fn draw(pet: &Pet, canvas: &mut Canvas, ctx: &DrawCtx) {
             frames,
             idle,
             jump,
+            run_right,
+            run_left,
             gaze,
             ..
         } => {
+            let run = if ctx.carry > 0 { run_right } else { run_left };
             let idx = if ctx.jumping && !jump.is_empty() {
                 let elapsed = scaled_elapsed(ctx, ctx.now.saturating_sub(ctx.jump_start));
                 let i = (elapsed / SPRITE_ACTIVE_MS) as usize;
                 jump[i.min(jump.len() - 1)]
+            } else if ctx.carry != 0 && !run.is_empty() {
+                run[(anim_now(ctx) / SPRITE_RUN_MS) as usize % run.len()]
             } else if let (Some(g), Some(gi)) = (gaze.as_ref(), ctx.gaze) {
                 g[gi.min(g.len() - 1)]
             } else {

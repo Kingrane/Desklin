@@ -171,6 +171,25 @@ fn build_codex(img: RgbaImage, name: String) -> Result<Pet, String> {
         jump = idle.clone();
     }
 
+    let mut run_right = Vec::new();
+    let mut run_left = Vec::new();
+    if rows > 2 {
+        for col in 0..8.min(cols) {
+            run_right.push(frames.len());
+            frames.push(Frame {
+                pixels: crop_cell(&img, col, 1),
+                delay_ms: 90,
+            });
+        }
+        for col in 0..8.min(cols) {
+            run_left.push(frames.len());
+            frames.push(Frame {
+                pixels: crop_cell(&img, col, 2),
+                delay_ms: 90,
+            });
+        }
+    }
+
     let mut gaze = None;
     if rows >= 11 && cols >= 8 {
         let mut g = Vec::with_capacity(16);
@@ -196,6 +215,14 @@ fn build_codex(img: RgbaImage, name: String) -> Result<Pet, String> {
                 (Some(ground), Some((_, bottom))) => ground as i32 - bottom as i32,
                 _ => 0,
             };
+            let run_right_shift = match (ground, vertical_bounds(&frames, &run_right)) {
+                (Some(ground), Some((_, bottom))) => ground as i32 - bottom as i32,
+                _ => 0,
+            };
+            let run_left_shift = match (ground, vertical_bounds(&frames, &run_left)) {
+                (Some(ground), Some((_, bottom))) => ground as i32 - bottom as i32,
+                _ => 0,
+            };
             let gaze_shift = match (
                 ground,
                 gaze.as_ref().and_then(|g| vertical_bounds(&frames, g)),
@@ -203,7 +230,12 @@ fn build_codex(img: RgbaImage, name: String) -> Result<Pet, String> {
                 (Some(ground), Some((_, bottom))) => ground as i32 - bottom as i32,
                 _ => 0,
             };
-            let mut groups: Vec<(&[usize], i32)> = vec![(&idle, 0), (&jump, jump_shift)];
+            let mut groups: Vec<(&[usize], i32)> = vec![
+                (&idle, 0),
+                (&jump, jump_shift),
+                (&run_right, run_right_shift),
+                (&run_left, run_left_shift),
+            ];
             if let Some(g) = &gaze {
                 groups.push((g.as_slice(), gaze_shift));
             }
@@ -242,6 +274,8 @@ fn build_codex(img: RgbaImage, name: String) -> Result<Pet, String> {
             frames,
             idle,
             jump,
+            run_right,
+            run_left,
             gaze,
             v2: rows >= 11,
         },
