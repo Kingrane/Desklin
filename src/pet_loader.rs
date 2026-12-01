@@ -698,14 +698,26 @@ fn copy_dir(src: &Path, dest: &Path) -> Result<(), String> {
 
 pub fn find_codex_pets() -> Vec<PathBuf> {
     let mut roots: Vec<(PathBuf, u32)> = Vec::new();
-    if let Some(home) = std::env::var_os("USERPROFILE") {
-        roots.push((PathBuf::from(home).join(".codex"), 6));
+    #[cfg(windows)]
+    {
+        if let Some(home) = std::env::var_os("USERPROFILE") {
+            roots.push((PathBuf::from(home).join(".codex"), 6));
+        }
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            roots.push((PathBuf::from(appdata), 3));
+        }
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            roots.push((PathBuf::from(local), 3));
+        }
     }
-    if let Some(appdata) = std::env::var_os("APPDATA") {
-        roots.push((PathBuf::from(appdata), 3));
-    }
-    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-        roots.push((PathBuf::from(local), 3));
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(home) = std::env::var_os("HOME") {
+            let home = PathBuf::from(home);
+            roots.push((home.join(".codex"), 6));
+            roots.push((home.join("Library").join("Application Support"), 3));
+            roots.push((home.join("Library").join("Caches"), 3));
+        }
     }
 
     let mut budget = 12_000usize;

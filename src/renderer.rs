@@ -1,13 +1,19 @@
+#[cfg(windows)]
 use std::ffi::c_void;
+#[cfg(windows)]
 use std::ptr;
+#[cfg(windows)]
 use std::slice;
 
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{HWND, POINT, SIZE};
+#[cfg(windows)]
 use windows_sys::Win32::Graphics::Gdi::{
     CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, ReleaseDC, SelectObject,
     BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, DIB_RGB_COLORS, HDC, HGDIOBJ, BI_RGB,
     AC_SRC_ALPHA, AC_SRC_OVER,
 };
+#[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{UpdateLayeredWindow, ULW_ALPHA};
 
 #[derive(Clone, Copy)]
@@ -339,6 +345,7 @@ impl Canvas {
     }
 }
 
+#[cfg(windows)]
 pub struct Layered {
     hwnd: HWND,
     screen_dc: HDC,
@@ -350,6 +357,7 @@ pub struct Layered {
     height: i32,
 }
 
+#[cfg(windows)]
 impl Layered {
     pub fn new(hwnd: HWND, width: i32, height: i32) -> Result<Self, String> {
         unsafe {
@@ -477,6 +485,7 @@ impl Layered {
     }
 }
 
+#[cfg(windows)]
 impl Drop for Layered {
     fn drop(&mut self) {
         unsafe {

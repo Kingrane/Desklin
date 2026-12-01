@@ -98,10 +98,7 @@ impl Paths {
         let data_dir = if exe_dir.join("portable.txt").is_file() {
             exe_dir
         } else {
-            let appdata = std::env::var_os("APPDATA")
-                .map(PathBuf::from)
-                .ok_or_else(|| "Не удалось определить %APPDATA%".to_string())?;
-            appdata.join(APP_NAME)
+            default_data_dir()?
         };
         fs::create_dir_all(&data_dir).map_err(|error| {
             format!(
@@ -127,4 +124,20 @@ impl Paths {
     pub fn phrases_path(&self) -> PathBuf {
         self.data_dir.join("phrases.txt")
     }
+}
+
+#[cfg(windows)]
+fn default_data_dir() -> Result<PathBuf, String> {
+    let appdata = std::env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .ok_or_else(|| "Не удалось определить %APPDATA%".to_string())?;
+    Ok(appdata.join(APP_NAME))
+}
+
+#[cfg(target_os = "macos")]
+fn default_data_dir() -> Result<PathBuf, String> {
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .ok_or_else(|| "Не удалось определить $HOME".to_string())?;
+    Ok(home.join("Library").join("Application Support").join(APP_NAME))
 }

@@ -62,3 +62,46 @@ jobs:
             SHA256SUMS.txt
           fail_on_unmatched_files: true
           generate_release_notes: true
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build
+        run: cargo build --release
+
+      - name: Prepare artifacts
+        run: |
+          mkdir -p package
+          cp target/release/desklin package/Desklin
+          chmod +x package/Desklin
+          cat > package/QUICKSTART.txt <<'EOF'
+          Desklin — быстрый старт (macOS)
+
+          1. Распакуй архив и запусти Desklin.
+          2. Приложение без подписи, поэтому Gatekeeper может ругаться.
+             Правый клик по Desklin → «Открыть» → «Открыть».
+             Либо один раз в терминале:
+             xattr -d com.apple.quarantine Desklin
+          3. Данные лежат в ~/Library/Application Support/Desklin
+             (config.json, phrases.txt, pets/).
+          4. Настройки — через меню в строке меню macOS: «Настройки…».
+             Там же «Импорт из Codex» подхватывает питомцев Codex.
+
+          Подробности — в README на GitHub.
+          EOF
+          (cd package && zip -r ../Desklin-macos-arm64.zip .)
+          shasum -a 256 Desklin-macos-arm64.zip > SHA256SUMS-macos.txt
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            Desklin-macos-arm64.zip
+            SHA256SUMS-macos.txt
+          fail_on_unmatched_files: true
+          generate_release_notes: true
