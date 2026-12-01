@@ -76,25 +76,58 @@ jobs:
 
       - name: Prepare artifacts
         run: |
-          mkdir -p package
-          cp target/release/desklin package/Desklin
-          chmod +x package/Desklin
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          APP="package/Desklin.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp target/release/desklin "$APP/Contents/MacOS/Desklin"
+          chmod +x "$APP/Contents/MacOS/Desklin"
+          cat > "$APP/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+              <key>CFBundleName</key>
+              <string>Desklin</string>
+              <key>CFBundleDisplayName</key>
+              <string>Desklin</string>
+              <key>CFBundleIdentifier</key>
+              <string>io.github.kingrane.desklin</string>
+              <key>CFBundleExecutable</key>
+              <string>Desklin</string>
+              <key>CFBundlePackageType</key>
+              <string>APPL</string>
+              <key>CFBundleShortVersionString</key>
+              <string>${VERSION}</string>
+              <key>CFBundleVersion</key>
+              <string>${VERSION}</string>
+              <key>LSMinimumSystemVersion</key>
+              <string>11.0</string>
+              <key>NSHighResolutionCapable</key>
+              <true/>
+          </dict>
+          </plist>
+          EOF
+          codesign --force --sign - "$APP"
           cat > package/QUICKSTART.txt <<'EOF'
           Desklin — быстрый старт (macOS)
 
-          1. Распакуй архив и запусти Desklin.
-          2. Приложение без подписи, поэтому Gatekeeper может ругаться.
-             Правый клик по Desklin → «Открыть» → «Открыть».
-             Либо один раз в терминале:
-             xattr -d com.apple.quarantine Desklin
-          3. Данные лежат в ~/Library/Application Support/Desklin
+          1. Распакуй архив и перетащи Desklin.app в папку «Программы».
+          2. Первый запуск: правый клик по Desklin.app → «Открыть» → «Открыть».
+             macOS предупредит, что разработчик не проверен: приложение
+             не подписано платным сертификатом Apple. Так делают все
+             приложения без Apple Developer ID, это нужно один раз.
+          3. Питомец появится поверх окон, иконка — в строке меню.
+          4. Данные: ~/Library/Application Support/Desklin
              (config.json, phrases.txt, pets/).
-          4. Настройки — через меню в строке меню macOS: «Настройки…».
-             Там же «Импорт из Codex» подхватывает питомцев Codex.
+          5. Настройки и «Импорт из Codex» — в меню иконки в строке меню.
+
+          Если macOS пишет, что приложение «повреждено», один раз выполни:
+            xattr -dr com.apple.quarantine /Applications/Desklin.app
 
           Подробности — в README на GitHub.
           EOF
-          (cd package && zip -r ../Desklin-macos-arm64.zip .)
+          (cd package && zip -qry ../Desklin-macos-arm64.zip .)
           shasum -a 256 Desklin-macos-arm64.zip > SHA256SUMS-macos.txt
 
       - name: Publish release

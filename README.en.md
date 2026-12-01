@@ -15,8 +15,9 @@ A tiny pet for the Windows and macOS desktop: it sits on top of your windows, ju
 **macOS**
 
 1. Download `Desklin-macos-arm64.zip` from **Releases** and unpack it.
-2. The app is unsigned, so Gatekeeper may complain: right-click `Desklin` → **"Open"** → **"Open"**. Or run once in a terminal: `xattr -d com.apple.quarantine Desklin`.
-3. Pets are added with **"Import from Codex"** in the pet menu — it searches the disk for existing Codex pets.
+2. Drag `Desklin.app` into **Applications** and launch it with a double click.
+3. The first launch is blocked by macOS: the app is not signed with a paid Apple certificate. Right-click `Desklin.app` → **"Open"** → **"Open"** — this is needed once.
+4. Pets are added with **"Import from Codex"** in the menu bar icon menu.
 
 That's it. No installer needed.
 
