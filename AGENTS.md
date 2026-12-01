@@ -1,7 +1,7 @@
 # DeskPet — инструкции для агента
 
 ## Что это
-Лёгкий десктопный питомец для Windows на Rust и чистом Win32 API. Без Electron, Tauri, WebView2, OpenGL/wgpu. Один портативный `.exe`, целевое потребление в простое — меньше 15 МБ ОЗУ. Питомец живёт в layered-окне поверх всех окон, реагирует на клик, перетаскивается, показывает облачко с фразами, управляется из трея и окна настроек.
+Лёгкий десктопный питомец для Windows (Rust + чистый Win32 API) и macOS (Rust + eframe/egui). Без Electron, Tauri, WebView2. Один портативный `.exe`, целевое потребление в простое — меньше 15 МБ ОЗУ. Питомец живёт в layered-окне поверх всех окон, реагирует на клик, перетаскивается, показывает облачко с фразами, управляется из трея и окна настроек.
 
 ## Сборка и запуск
 Работаем в PowerShell. Rust в PATH по умолчанию может отсутствовать.
@@ -19,6 +19,14 @@ D:\REDMI\vscodik\deskpet\target\x86_64-pc-windows-gnu\release\deskpet.exe
 ```
 
 Путь содержит `x86_64-pc-windows-gnu`, потому что локально проект собирается на GNU-toolchain: MSVC Build Tools требуют UAC, а установка была отменена. Это зафиксировано в `rust-toolchain.toml` и `.cargo/config.toml`. Не переключай локальную сборку на MSVC без проверки наличия линковщика. CI собирает MSVC-вариант со статическим CRT явным `--target x86_64-pc-windows-msvc`.
+
+macOS-часть проверяется кросс-компиляцией на Windows, запустить её здесь нельзя:
+
+```powershell
+cargo check --target aarch64-apple-darwin --message-format short
+```
+
+Таргет ставится через `rustup target add aarch64-apple-darwin`. Правка Windows-кода не должна ломать эту проверку, и наоборот.
 
 Проверка запуска и памяти:
 
@@ -45,6 +53,9 @@ $p.Refresh()
 - `src/settings_ui.rs` — окно настроек на нативных Win32-контролах, drag&drop, импорт Codex, сброс фраз.
 - `src/tray.rs` — иконка в трее и контекстное меню.
 - `src/win.rs` — мелкие обёртки Win32: координаты, мониторы, DPI, message box, `ShellExecuteW`, иконка, dropped path.
+- `src/mac/mod.rs` — вся macOS-версия на `eframe`/`egui` + `tray-icon`: окно питомца, клик/драг, облачко, настройки, трей, импорт Codex. Подключается только под `cfg(target_os = "macos")`, Windows-модули (`app`, `bubble`, `settings_ui`, `tray`, `win`) под `cfg(windows)`.
+
+Windows-модули `app.rs`, `bubble.rs`, `settings_ui.rs`, `tray.rs`, `win.rs` в macOS-сборку не входят. Общие: `pet.rs`, `pet_loader.rs`, `phrases.rs`, `config.rs`, `renderer.rs` (в `renderer.rs` под `cfg(windows)` только `Layered`).
 
 ## Ключевые технические решения
 - Окно питомца: `WS_POPUP` + `WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW`; отрисовка только через `UpdateLayeredWindow` с 32-битным DIB и premultiplied BGRA (`AC_SRC_ALPHA`). Прозрачные пиксели автоматически click-through.
@@ -87,3 +98,4 @@ $p.Refresh()
 - `task.md` — исходное ТЗ, реализовано.
 - `task2.md` — полировка open-source релиза, реализовано: встроенный питомец, манифест и иконка, drag&drop, импорт Codex, новые фразы, упаковка.
 - Релиз: `target\x86_64-pc-windows-gnu\release\deskpet.exe`; CI `.github/workflows/release.yml` собирает MSVC-вариант по тегу `v*`.
+- `task3-macos` — macOS-версия, реализовано: отдельный слой `src/mac`, платформенные `cfg`, job `macos` в CI, раздел про macOS в README. Не реализовано и в README отмечено: drag&drop файлов на macOS и автозапуск. Требует проверки на реальном Mac.
