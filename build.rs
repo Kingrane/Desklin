@@ -1,18 +1,31 @@
+#[cfg(target_os = "windows")]
 use std::env;
+#[cfg(target_os = "windows")]
 use std::fs::File;
+#[cfg(target_os = "windows")]
 use std::io::Write;
+#[cfg(target_os = "windows")]
 use std::path::{Path, PathBuf};
 
+#[cfg(target_os = "windows")]
 const SIZES: [u32; 5] = [16, 32, 48, 64, 256];
+#[cfg(target_os = "windows")]
 const SS: u32 = 4;
 
+#[cfg(target_os = "windows")]
 const OUTLINE: [u8; 4] = [138, 82, 50, 255];
+#[cfg(target_os = "windows")]
 const BODY: [u8; 4] = [244, 166, 94, 255];
+#[cfg(target_os = "windows")]
 const EAR_PINK: [u8; 4] = [246, 179, 190, 255];
+#[cfg(target_os = "windows")]
 const EYE: [u8; 4] = [51, 42, 42, 255];
+#[cfg(target_os = "windows")]
 const WHITE: [u8; 4] = [255, 255, 255, 255];
+#[cfg(target_os = "windows")]
 const NOSE: [u8; 4] = [217, 122, 106, 255];
 
+#[cfg(target_os = "windows")]
 const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
   <assemblyIdentity type="win32" name="Desklin" version="1.0.0.0" processorArchitecture="*"/>
@@ -47,10 +60,12 @@ const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
-    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
-        return;
-    }
+    #[cfg(target_os = "windows")]
+    write_resources();
+}
 
+#[cfg(target_os = "windows")]
+fn write_resources() {
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
     let icon_path = out_dir.join("desklin.ico");
     write_icon(&icon_path);
@@ -63,6 +78,7 @@ fn main() {
     }
 }
 
+#[cfg(target_os = "windows")]
 fn write_icon(path: &Path) {
     let images: Vec<(u32, Vec<u8>)> = SIZES
         .iter()
@@ -96,6 +112,7 @@ fn write_icon(path: &Path) {
     output.write_all(&file).expect("write icon");
 }
 
+#[cfg(target_os = "windows")]
 fn encode_bmp(size: u32, pixels: &[[u8; 4]]) -> Vec<u8> {
     let mask_stride = ((size + 31) / 32) * 4;
     let xor_size = size * size * 4;
@@ -127,6 +144,7 @@ fn encode_bmp(size: u32, pixels: &[[u8; 4]]) -> Vec<u8> {
     data
 }
 
+#[cfg(target_os = "windows")]
 fn render(size: u32) -> Vec<[u8; 4]> {
     let mut pixels = Vec::with_capacity((size * size) as usize);
     let samples = (SS * SS) as f32;
@@ -168,6 +186,7 @@ fn render(size: u32) -> Vec<[u8; 4]> {
     pixels
 }
 
+#[cfg(target_os = "windows")]
 fn sample(x: f32, y: f32) -> Option<[u8; 4]> {
     let mut color = None;
 
@@ -204,6 +223,7 @@ fn sample(x: f32, y: f32) -> Option<[u8; 4]> {
     color
 }
 
+#[cfg(target_os = "windows")]
 fn in_triangle(x: f32, y: f32, a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> bool {
     let d1 = (x - b.0) * (a.1 - b.1) - (a.0 - b.0) * (y - b.1);
     let d2 = (x - c.0) * (b.1 - c.1) - (b.0 - c.0) * (y - c.1);
@@ -213,6 +233,7 @@ fn in_triangle(x: f32, y: f32, a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> b
     !(has_negative && has_positive)
 }
 
+#[cfg(target_os = "windows")]
 fn in_ellipse(x: f32, y: f32, cx: f32, cy: f32, rx: f32, ry: f32) -> bool {
     let dx = (x - cx) / rx;
     let dy = (y - cy) / ry;
