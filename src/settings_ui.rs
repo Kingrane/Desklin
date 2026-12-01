@@ -37,7 +37,7 @@ const SETTINGS_CLASS: &str = "DesklinSettings";
 const TBM_GETPOS: u32 = 1024;
 const SS_LEFT: u32 = 0;
 const WIDTH: i32 = 480;
-const HEIGHT: i32 = 548;
+const HEIGHT: i32 = 626;
 
 const ID_COMBO: usize = 4001;
 const ID_RELOAD_BTN: usize = 4002;
@@ -56,6 +56,9 @@ const ID_ANIM_SPEED_VALUE: usize = 4014;
 const ID_HELP: usize = 4015;
 const ID_SINGLE_INSTANCE: usize = 4016;
 const ID_CLICK_THROUGH: usize = 4017;
+const ID_ANIM_JUMP: usize = 4018;
+const ID_ANIM_WAVE: usize = 4019;
+const ID_ANIM_REVIEW: usize = 4020;
 
 pub fn open(app: &mut crate::app::App) -> Result<(), String> {
     unsafe {
@@ -231,7 +234,7 @@ unsafe fn build_controls(parent: HWND, hinst: HINSTANCE, dpi: f32, app: &crate::
         ID_SCALE,
         font,
     );
-    let range = (150u32 << 16) | 50u32;
+    let range = (200u32 << 16) | 50u32;
     SendMessageW(slider, TBM_SETRANGE, 1, range as isize);
     SendMessageW(slider, TBM_SETTICFREQ, 10, 0);
     let position = (app.scale() * 100.0).round() as isize;
@@ -375,9 +378,45 @@ unsafe fn build_controls(parent: HWND, hinst: HINSTANCE, dpi: f32, app: &crate::
         0,
     );
 
+    let jump_box = add_control(
+        parent, hinst, "BUTTON", "Прыжок по клику",
+        (BS_AUTOCHECKBOX as u32) | WS_TABSTOP, 0,
+        s(16), s(292), s(200), s(24), ID_ANIM_JUMP, font,
+    );
+    SendMessageW(
+        jump_box,
+        BM_SETCHECK,
+        if app.allow_jump() { BST_CHECKED as usize } else { BST_UNCHECKED as usize },
+        0,
+    );
+
+    let wave_box = add_control(
+        parent, hinst, "BUTTON", "Махать при наведении",
+        (BS_AUTOCHECKBOX as u32) | WS_TABSTOP, 0,
+        s(16), s(316), s(230), s(24), ID_ANIM_WAVE, font,
+    );
+    SendMessageW(
+        wave_box,
+        BM_SETCHECK,
+        if app.allow_wave() { BST_CHECKED as usize } else { BST_UNCHECKED as usize },
+        0,
+    );
+
+    let review_box = add_control(
+        parent, hinst, "BUTTON", "Иногда показывать review",
+        (BS_AUTOCHECKBOX as u32) | WS_TABSTOP, 0,
+        s(16), s(340), s(300), s(24), ID_ANIM_REVIEW, font,
+    );
+    SendMessageW(
+        review_box,
+        BM_SETCHECK,
+        if app.allow_review() { BST_CHECKED as usize } else { BST_UNCHECKED as usize },
+        0,
+    );
+
     add_control(
         parent, hinst, "STATIC", "Фразы (одна на строку):", SS_LEFT as u32, 0,
-        s(16), s(292), s(300), s(22), 0, font,
+        s(16), s(370), s(300), s(22), 0, font,
     );
 
     let phrases = add_control(
@@ -391,7 +430,7 @@ unsafe fn build_controls(parent: HWND, hinst: HINSTANCE, dpi: f32, app: &crate::
             | WS_TABSTOP,
         WS_EX_CLIENTEDGE,
         s(16),
-        s(316),
+        s(394),
         s(448),
         s(130),
         ID_PHRASES,
@@ -402,7 +441,7 @@ unsafe fn build_controls(parent: HWND, hinst: HINSTANCE, dpi: f32, app: &crate::
 
     add_control(
         parent, hinst, "BUTTON", "Сохранить фразы", (BS_PUSHBUTTON as u32) | WS_TABSTOP, 0,
-        s(16), s(452), s(170), s(30), ID_SAVE, font,
+        s(16), s(530), s(170), s(30), ID_SAVE, font,
     );
     add_control(
         parent,
@@ -412,7 +451,7 @@ unsafe fn build_controls(parent: HWND, hinst: HINSTANCE, dpi: f32, app: &crate::
         (BS_PUSHBUTTON as u32) | WS_TABSTOP,
         0,
         s(194),
-        s(452),
+        s(530),
         s(190),
         s(30),
         ID_RESET,
@@ -427,7 +466,7 @@ unsafe fn build_controls(parent: HWND, hinst: HINSTANCE, dpi: f32, app: &crate::
         SS_LEFT as u32,
         0,
         s(16),
-        s(486),
+        s(564),
         s(448),
         s(20),
         0,
@@ -442,7 +481,7 @@ unsafe fn build_controls(parent: HWND, hinst: HINSTANCE, dpi: f32, app: &crate::
         SS_LEFT as u32,
         0,
         s(16),
-        s(506),
+        s(584),
         s(448),
         s(20),
         0,
@@ -456,7 +495,7 @@ unsafe fn build_controls(parent: HWND, hinst: HINSTANCE, dpi: f32, app: &crate::
         SS_LEFT as u32,
         0,
         s(16),
-        s(526),
+        s(604),
         s(448),
         s(20),
         0,
@@ -724,6 +763,21 @@ unsafe extern "system" fn settings_proc(
                     let check = GetDlgItem(hwnd, ID_CLICK_THROUGH as i32);
                     let checked = SendMessageW(check, BM_GETCHECK, 0, 0) as u32 == BST_CHECKED;
                     crate::app::with_app(|app| app.set_click_through(checked));
+                }
+                ID_ANIM_JUMP if code == BN_CLICKED => {
+                    let check = GetDlgItem(hwnd, ID_ANIM_JUMP as i32);
+                    let checked = SendMessageW(check, BM_GETCHECK, 0, 0) as u32 == BST_CHECKED;
+                    crate::app::with_app(|app| app.set_allow_jump(checked));
+                }
+                ID_ANIM_WAVE if code == BN_CLICKED => {
+                    let check = GetDlgItem(hwnd, ID_ANIM_WAVE as i32);
+                    let checked = SendMessageW(check, BM_GETCHECK, 0, 0) as u32 == BST_CHECKED;
+                    crate::app::with_app(|app| app.set_allow_wave(checked));
+                }
+                ID_ANIM_REVIEW if code == BN_CLICKED => {
+                    let check = GetDlgItem(hwnd, ID_ANIM_REVIEW as i32);
+                    let checked = SendMessageW(check, BM_GETCHECK, 0, 0) as u32 == BST_CHECKED;
+                    crate::app::with_app(|app| app.set_allow_review(checked));
                 }
                 ID_COMBO if code == CBN_SELCHANGE => {
                     let combo = GetDlgItem(hwnd, ID_COMBO as i32);

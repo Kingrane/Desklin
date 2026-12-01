@@ -12,6 +12,12 @@ use crate::phrases::Phrases;
 use crate::renderer::Canvas;
 
 const BUBBLE_MS: u64 = 3500;
+const WAVE_COOLDOWN_MS: u64 = 1_500;
+
+fn review_delay_ms() -> u64 {
+    use rand::Rng;
+    rand::thread_rng().gen_range(45_000..=120_000)
+}
 
 static MENU_QUEUE: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -65,6 +71,13 @@ struct App {
     carry: i32,
     carry_at: u64,
     gaze: Option<usize>,
+    waving: bool,
+    wave_start: u64,
+    reviewing: bool,
+    review_start: u64,
+    next_review_at: u64,
+    hovering: bool,
+    last_wave_at: u64,
     bubble: Option<Bubble>,
     settings_open: bool,
     hidden: bool,
@@ -187,7 +200,7 @@ impl App {
             None => Pet::procedural(ProceduralKind::Cat),
         };
         let phrases = Phrases::load(paths.phrases_path());
-        let scale = config.scale.clamp(0.5, 1.5);
+        let scale = config.scale.clamp(0.5, 2.0);
         let (disp_w, disp_h, pad) = layout(&pet, scale);
 
         let mut fonts = egui::FontDefinitions::default();
@@ -234,6 +247,13 @@ impl App {
             carry: 0,
             carry_at: 0,
             gaze: None,
+            waving: false,
+            wave_start: 0,
+            reviewing: false,
+            review_start: 0,
+            next_review_at: 0,
+            hovering: false,
+            last_wave_at: 0,
             bubble: None,
             settings_open: false,
             hidden: false,
@@ -288,8 +308,37 @@ impl App {
     }
 
     fn jump(&mut self) {
+        if !self.config.allow_jump {
+            return;
+        }
         self.jumping = true;
         self.jump_start = self.now_ms();
+        self.waving = false;
+        self.reviewing = false;
+        self.gaze = None;
+    }
+
+    fn start_wave(&mut self) {
+        let now = self.now_ms();
+        if self.dragging
+            || self.jumping
+            || !self.config.allow_wave
+            || !self.pet.supports_wave()
+            || now.saturating_sub(self.last_wave_at) < WAVE_COOLDOWN_MS
+        {
+            return;
+        }
+        self.last_wave_at = now;
+        self.waving = true;
+        self.wave_start = now;
+        self.gaze = None;
+    }
+
+    fn start_review(&mut self) {
+        let now = self.now_ms();
+        self.reviewing = true;
+        self.review_start = now;
+        self.next_review_at = now + self.pet.review_duration_ms() + review_delay_ms();
         self.gaze = None;
     }
 
@@ -384,11 +433,40 @@ impl App {
             self.jumping = false;
             self.flush_phrase();
         }
+        let wave_ms = (self.pet.wave_duration_ms() as f32
+            / self.config.effective_animation_speed())
+        .round() as u64;
+        if self.waving && now.saturating_sub(self.wave_start) >= wave_ms {
+            self.waving = false;
+        }
+        let review_ms = (self.pet.review_duration_ms() as f32
+            / self.config.effective_animation_speed())
+        .round() as u64;
+        if self.reviewing && now.saturating_sub(self.review_start) >= review_ms {
+            self.reviewing = false;
+            self.next_review_at = now + review_delay_ms();
+        }
+        if self.next_review_at == 0 {
+            self.next_review_at = now + review_delay_ms();
+        } else if !self.reviewing
+            && !self.jumping
+            && !self.dragging
+            && !self.waving
+            && !self.hidden
+            && !self.hovering
+            && self.config.allow_review
+            && self.pet.supports_review()
+            && now >= self.next_review_at
+        {
+            self.start_review();
+        }
         if !self.dragging || now.saturating_sub(self.carry_at) > 150 {
             self.carry = 0;
         }
         self.gaze = if !self.jumping
             && !self.dragging
+            && !self.waving
+            && !self.reviewing
             && self.config.follow_cursor
             && self.pet.supports_gaze()
         {
@@ -435,6 +513,10 @@ impl App {
             speed: self.config.effective_animation_speed(),
             jumping: self.jumping,
             jump_start: self.jump_start,
+            waving: self.waving,
+            wave_start: self.wave_start,
+            reviewing: self.reviewing,
+            review_start: self.review_start,
             carry: self.carry,
             gaze: self.gaze,
             disp_w: px_w,
@@ -516,7 +598,15 @@ impl App {
             )
         });
         if self.config.click_through {
+            self.hovering = false;
             return;
+        }
+        let hovered = ctx.input(|i| i.pointer.hover_pos().is_some());
+        if hovered && !self.hovering {
+            self.hovering = true;
+            self.start_wave();
+        } else if !hovered {
+            self.hovering = false;
         }
         if pressed {
             self.dragging = false;
@@ -646,7 +736,7 @@ impl App {
                 ui.add_space(8.0);
                 ui.label("Масштаб");
                 if ui
-                    .add(egui::Slider::new(&mut self.config.scale, 0.5..=1.5).step_by(0.1))
+                    .add(egui::Slider::new(&mut self.config.scale, 0.5..=2.0).step_by(0.1))
                     .changed()
                 {
                     scale_changed = true;
@@ -682,6 +772,31 @@ impl App {
                     .changed()
                 {
                     self.apply_click_through(&ctx);
+                    self.save();
+                }
+                ui.add_space(8.0);
+                if ui
+                    .checkbox(&mut self.config.allow_jump, "Прыжок по клику")
+                    .changed()
+                {
+                    self.save();
+                }
+                if ui
+                    .checkbox(&mut self.config.allow_wave, "Махать при наведении")
+                    .changed()
+                {
+                    if !self.config.allow_wave {
+                        self.waving = false;
+                    }
+                    self.save();
+                }
+                if ui
+                    .checkbox(&mut self.config.allow_review, "Иногда показывать review")
+                    .changed()
+                {
+                    if !self.config.allow_review {
+                        self.reviewing = false;
+                    }
                     self.save();
                 }
                 ui.add_space(12.0);

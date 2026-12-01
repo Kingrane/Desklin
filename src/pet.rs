@@ -39,6 +39,8 @@ pub enum PetKind {
         jump: Vec<usize>,
         run_right: Vec<usize>,
         run_left: Vec<usize>,
+        wave: Vec<usize>,
+        review: Vec<usize>,
         gaze: Option<Vec<usize>>,
         v2: bool,
     },
@@ -95,6 +97,32 @@ impl Pet {
             _ => NON_SPRITE_JUMP_MS as u64,
         }
     }
+
+    pub fn supports_wave(&self) -> bool {
+        matches!(&self.kind, PetKind::Sprite { wave, .. } if !wave.is_empty())
+    }
+
+    pub fn supports_review(&self) -> bool {
+        matches!(&self.kind, PetKind::Sprite { review, .. } if !review.is_empty())
+    }
+
+    pub fn wave_duration_ms(&self) -> u64 {
+        match &self.kind {
+            PetKind::Sprite { wave, .. } if !wave.is_empty() => {
+                (wave.len() as u64 * SPRITE_WAVE_MS).max(300)
+            }
+            _ => 0,
+        }
+    }
+
+    pub fn review_duration_ms(&self) -> u64 {
+        match &self.kind {
+            PetKind::Sprite { review, .. } if !review.is_empty() => {
+                (review.len() as u64 * SPRITE_REVIEW_MS).max(400)
+            }
+            _ => 0,
+        }
+    }
 }
 
 pub fn gif_frame_at(frames: &[Frame], total_ms: u32, elapsed_ms: u64) -> usize {
@@ -116,6 +144,10 @@ pub struct DrawCtx {
     pub speed: f32,
     pub jumping: bool,
     pub jump_start: u64,
+    pub waving: bool,
+    pub wave_start: u64,
+    pub reviewing: bool,
+    pub review_start: u64,
     pub carry: i32,
     pub gaze: Option<usize>,
     pub disp_w: i32,
@@ -127,6 +159,8 @@ const NON_SPRITE_JUMP_MS: f32 = 620.0;
 const SPRITE_IDLE_MS: u64 = 180;
 const SPRITE_ACTIVE_MS: u64 = 110;
 const SPRITE_RUN_MS: u64 = 90;
+const SPRITE_WAVE_MS: u64 = 110;
+const SPRITE_REVIEW_MS: u64 = 120;
 const OUTLINE: Color = Color(138, 82, 50, 255);
 const BODY: Color = Color(244, 166, 94, 255);
 const BELLY: Color = Color(255, 230, 200, 255);
@@ -145,6 +179,8 @@ pub fn draw(pet: &Pet, canvas: &mut Canvas, ctx: &DrawCtx) {
             jump,
             run_right,
             run_left,
+            wave,
+            review,
             gaze,
             ..
         } => {
@@ -153,6 +189,12 @@ pub fn draw(pet: &Pet, canvas: &mut Canvas, ctx: &DrawCtx) {
                 let elapsed = scaled_elapsed(ctx, ctx.now.saturating_sub(ctx.jump_start));
                 let i = (elapsed / SPRITE_ACTIVE_MS) as usize;
                 jump[i.min(jump.len() - 1)]
+            } else if ctx.waving && !wave.is_empty() {
+                let elapsed = scaled_elapsed(ctx, ctx.now.saturating_sub(ctx.wave_start));
+                wave[(elapsed / SPRITE_WAVE_MS) as usize % wave.len()]
+            } else if ctx.reviewing && !review.is_empty() {
+                let elapsed = scaled_elapsed(ctx, ctx.now.saturating_sub(ctx.review_start));
+                review[(elapsed / SPRITE_REVIEW_MS) as usize % review.len()]
             } else if ctx.carry != 0 && !run.is_empty() {
                 run[(anim_now(ctx) / SPRITE_RUN_MS) as usize % run.len()]
             } else if let (Some(g), Some(gi)) = (gaze.as_ref(), ctx.gaze) {

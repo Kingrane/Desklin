@@ -190,6 +190,28 @@ fn build_codex(img: RgbaImage, name: String) -> Result<Pet, String> {
         }
     }
 
+    let mut wave = Vec::new();
+    if rows > 3 {
+        for col in 0..4.min(cols) {
+            wave.push(frames.len());
+            frames.push(Frame {
+                pixels: crop_cell(&img, col, 3),
+                delay_ms: 110,
+            });
+        }
+    }
+
+    let mut review = Vec::new();
+    if rows > 8 {
+        for col in 0..6.min(cols) {
+            review.push(frames.len());
+            frames.push(Frame {
+                pixels: crop_cell(&img, col, 8),
+                delay_ms: 120,
+            });
+        }
+    }
+
     let mut gaze = None;
     if rows >= 11 && cols >= 8 {
         let mut g = Vec::with_capacity(16);
@@ -223,6 +245,14 @@ fn build_codex(img: RgbaImage, name: String) -> Result<Pet, String> {
                 (Some(ground), Some((_, bottom))) => ground as i32 - bottom as i32,
                 _ => 0,
             };
+            let wave_shift = match (ground, vertical_bounds(&frames, &wave)) {
+                (Some(ground), Some((_, bottom))) => ground as i32 - bottom as i32,
+                _ => 0,
+            };
+            let review_shift = match (ground, vertical_bounds(&frames, &review)) {
+                (Some(ground), Some((_, bottom))) => ground as i32 - bottom as i32,
+                _ => 0,
+            };
             let gaze_shift = match (
                 ground,
                 gaze.as_ref().and_then(|g| vertical_bounds(&frames, g)),
@@ -236,6 +266,12 @@ fn build_codex(img: RgbaImage, name: String) -> Result<Pet, String> {
                 (&run_right, run_right_shift),
                 (&run_left, run_left_shift),
             ];
+            if !wave.is_empty() {
+                groups.push((wave.as_slice(), wave_shift));
+            }
+            if !review.is_empty() {
+                groups.push((review.as_slice(), review_shift));
+            }
             if let Some(g) = &gaze {
                 groups.push((g.as_slice(), gaze_shift));
             }
@@ -276,6 +312,8 @@ fn build_codex(img: RgbaImage, name: String) -> Result<Pet, String> {
             jump,
             run_right,
             run_left,
+            wave,
+            review,
             gaze,
             v2: rows >= 11,
         },

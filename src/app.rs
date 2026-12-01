@@ -12,7 +12,9 @@ use windows_sys::Win32::System::Registry::{
     RegCloseKey, RegDeleteValueW, RegGetValueW, RegOpenKeyExW, RegSetValueExW, HKEY,
     HKEY_CURRENT_USER, KEY_SET_VALUE, REG_SZ, RRF_RT_REG_SZ,
 };
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
+};
 use windows_sys::Win32::UI::Shell::{DragAcceptFiles, HDROP};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
@@ -22,9 +24,12 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SWP_NOSIZE,
     SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE, WM_APP, WM_CAPTURECHANGED,
     WM_CONTEXTMENU, WM_DESTROY, WM_DISPLAYCHANGE, WM_DROPFILES, WM_LBUTTONDBLCLK,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP, WM_TIMER, WNDCLASSW,
-    WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP, WM_TIMER,
+    WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
+
+const WM_MOUSELEAVE: u32 = 0x02A3;
+const WAVE_COOLDOWN_MS: u64 = 1_500;
 
 use crate::bubble::Bubble;
 use crate::config::{Config, Paths};
@@ -96,6 +101,13 @@ pub struct App {
     hidden: bool,
     jumping: bool,
     jump_start: u64,
+    waving: bool,
+    wave_start: u64,
+    reviewing: bool,
+    review_start: u64,
+    next_review_at: u64,
+    hovering: bool,
+    last_wave_at: u64,
     pending_phrase: Option<String>,
     carry: i32,
     carry_at: u64,
@@ -246,7 +258,7 @@ impl App {
             config.pet = Some(entries[index].id.clone());
         }
 
-        let scale = config.scale.clamp(0.5, 1.5);
+        let scale = config.scale.clamp(0.5, 2.0);
         config.scale = scale;
         let (disp_w, disp_h, pad) = layout(&pet, scale);
         let legacy_h = (pet.original_height() as f32 * scale).round() as i32;
@@ -306,6 +318,13 @@ impl App {
             hidden: false,
             jumping: false,
             jump_start: 0,
+            waving: false,
+            wave_start: 0,
+            reviewing: false,
+            review_start: 0,
+            next_review_at: 0,
+            hovering: false,
+            last_wave_at: 0,
             pending_phrase: None,
             carry: 0,
             carry_at: 0,
@@ -353,6 +372,10 @@ impl App {
             speed: self.config.effective_animation_speed(),
             jumping: self.jumping,
             jump_start: self.jump_start,
+            waving: self.waving,
+            wave_start: self.wave_start,
+            reviewing: self.reviewing,
+            review_start: self.review_start,
             carry: self.carry,
             gaze: self.gaze,
             disp_w: self.disp_w,
@@ -566,7 +589,7 @@ impl App {
     }
 
     pub fn set_scale(&mut self, scale: f32) {
-        let scale = scale.clamp(0.5, 1.5);
+        let scale = scale.clamp(0.5, 2.0);
         if (self.config.scale - scale).abs() < 0.0005 {
             return;
         }
@@ -688,6 +711,50 @@ impl App {
         self.save_config();
     }
 
+    pub fn allow_jump(&self) -> bool {
+        self.config.allow_jump
+    }
+
+    pub fn allow_wave(&self) -> bool {
+        self.config.allow_wave
+    }
+
+    pub fn allow_review(&self) -> bool {
+        self.config.allow_review
+    }
+
+    pub fn set_allow_jump(&mut self, allow: bool) {
+        if self.config.allow_jump == allow {
+            return;
+        }
+        self.config.allow_jump = allow;
+        self.save_config();
+    }
+
+    pub fn set_allow_wave(&mut self, allow: bool) {
+        if self.config.allow_wave == allow {
+            return;
+        }
+        self.config.allow_wave = allow;
+        if !allow {
+            self.waving = false;
+        }
+        self.save_config();
+        self.render();
+    }
+
+    pub fn set_allow_review(&mut self, allow: bool) {
+        if self.config.allow_review == allow {
+            return;
+        }
+        self.config.allow_review = allow;
+        if !allow {
+            self.reviewing = false;
+        }
+        self.save_config();
+        self.render();
+    }
+
     pub fn pet_names(&self) -> Vec<String> {
         self.entries.iter().map(|entry| entry.name.clone()).collect()
     }
@@ -800,6 +867,10 @@ impl App {
     }
 
     fn on_mouse_move(&mut self) {
+        if self.press.is_none() {
+            self.on_hover();
+            return;
+        }
         let Some(press) = &self.press else {
             return;
         };
@@ -848,6 +919,64 @@ impl App {
         }
     }
 
+    fn on_hover(&mut self) {
+        if self.hovering {
+            return;
+        }
+        self.hovering = true;
+        let mut track = TRACKMOUSEEVENT {
+            cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+            dwFlags: TME_LEAVE,
+            hwndTrack: self.hwnd,
+            dwHoverTime: 0,
+        };
+        unsafe {
+            TrackMouseEvent(&mut track);
+        }
+        self.start_wave();
+    }
+
+    fn on_mouse_leave(&mut self) {
+        self.hovering = false;
+    }
+
+    fn start_wave(&mut self) {
+        let now = self.now_ms();
+        if self.dragging
+            || self.jumping
+            || !self.config.allow_wave
+            || !self.pet.supports_wave()
+            || now.saturating_sub(self.last_wave_at) < WAVE_COOLDOWN_MS
+        {
+            return;
+        }
+        self.last_wave_at = now;
+        self.waving = true;
+        self.wave_start = now;
+        self.gaze = None;
+        self.render();
+        self.refresh_timer();
+    }
+
+    fn cursor_over_pet(&self) -> bool {
+        let cursor = unsafe { win::cursor_pos() };
+        let rect = unsafe { win::window_rect(self.hwnd) };
+        cursor.x >= rect.left && cursor.x < rect.right && cursor.y >= rect.top && cursor.y < rect.bottom
+    }
+
+    fn start_review(&mut self) {
+        let now = self.now_ms();
+        self.reviewing = true;
+        self.review_start = now;
+        self.next_review_at = now + self.pet.review_duration_ms() + Self::review_delay_ms();
+        self.gaze = None;
+    }
+
+    fn review_delay_ms() -> u64 {
+        use rand::Rng;
+        rand::thread_rng().gen_range(45_000..=120_000)
+    }
+
     fn on_lbutton_up(&mut self) {
         let press = self.press.take();
         unsafe {
@@ -878,8 +1007,13 @@ impl App {
     }
 
     fn jump(&mut self) {
+        if !self.config.allow_jump {
+            return;
+        }
         self.jumping = true;
         self.jump_start = self.now_ms();
+        self.waving = false;
+        self.reviewing = false;
         self.gaze = None;
         self.render();
         self.refresh_timer();
@@ -912,19 +1046,46 @@ impl App {
 
     fn tick(&mut self) {
         let now = self.now_ms();
-        let jump_ms =
-            (self.pet.jump_duration_ms() as f32 / self.config.effective_animation_speed()).round()
-                as u64;
+        let speed = self.config.effective_animation_speed();
+        let jump_ms = (self.pet.jump_duration_ms() as f32 / speed).round() as u64;
         if self.jumping && now.saturating_sub(self.jump_start) >= jump_ms {
             self.jumping = false;
             self.refresh_timer();
             self.flush_phrase();
+        }
+        let wave_ms = (self.pet.wave_duration_ms() as f32 / speed).round() as u64;
+        if self.waving && now.saturating_sub(self.wave_start) >= wave_ms {
+            self.waving = false;
+            self.refresh_timer();
+        }
+        let review_ms = (self.pet.review_duration_ms() as f32 / speed).round() as u64;
+        if self.reviewing && now.saturating_sub(self.review_start) >= review_ms {
+            self.reviewing = false;
+            self.next_review_at = now + Self::review_delay_ms();
+            self.refresh_timer();
+        }
+        if self.next_review_at == 0 {
+            self.next_review_at = now + Self::review_delay_ms();
+        } else if !self.reviewing
+            && !self.jumping
+            && !self.dragging
+            && !self.waving
+            && !self.hidden
+            && !self.cursor_over_pet()
+            && self.config.allow_review
+            && self.pet.supports_review()
+            && now >= self.next_review_at
+        {
+            self.start_review();
+            self.refresh_timer();
         }
         if !self.dragging || now.saturating_sub(self.carry_at) > 150 {
             self.carry = 0;
         }
         self.gaze = if !self.jumping
             && !self.dragging
+            && !self.waving
+            && !self.reviewing
             && self.config.follow_cursor
             && self.pet.supports_gaze()
         {
@@ -936,7 +1097,7 @@ impl App {
     }
 
     fn refresh_timer(&mut self) {
-        let interval = if self.jumping || self.dragging {
+        let interval = if self.jumping || self.dragging || self.waving || self.reviewing {
             ACTIVE_INTERVAL
         } else {
             IDLE_INTERVAL
@@ -989,6 +1150,10 @@ unsafe extern "system" fn pet_proc(
         }
         WM_MOUSEMOVE => {
             with_app(|app| app.on_mouse_move());
+            0
+        }
+        WM_MOUSELEAVE => {
+            with_app(|app| app.on_mouse_leave());
             0
         }
         WM_LBUTTONUP => {

@@ -21,6 +21,12 @@ pub struct Config {
     pub click_through: bool,
     #[serde(default)]
     pub single_instance: bool,
+    #[serde(default = "default_true")]
+    pub allow_jump: bool,
+    #[serde(default = "default_true")]
+    pub allow_wave: bool,
+    #[serde(default = "default_true")]
+    pub allow_review: bool,
     #[serde(default)]
     pub x: Option<i32>,
     #[serde(default)]
@@ -39,6 +45,10 @@ fn default_animation_speed() -> f32 {
     1.0
 }
 
+fn default_true() -> bool {
+    true
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
@@ -49,6 +59,9 @@ impl Default for Config {
             speed_revision: 1,
             click_through: false,
             single_instance: false,
+            allow_jump: true,
+            allow_wave: true,
+            allow_review: true,
             x: None,
             y: None,
         }
@@ -68,7 +81,7 @@ impl Config {
             }
             cfg.speed_revision = 1;
         }
-        cfg.scale = cfg.scale.clamp(0.5, 1.5);
+        cfg.scale = cfg.scale.clamp(0.5, 2.0);
         cfg.animation_speed = cfg.animation_speed.clamp(0.5, 2.0);
         cfg
     }
