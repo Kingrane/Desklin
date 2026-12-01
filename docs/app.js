@@ -1,5 +1,5 @@
 // Ссылки на скачивание и исходники. Поменяй здесь — обновятся все места на странице.
-const VERSION = "v0.1.2";
+const VERSION = "v0.1.3";
 const DOWNLOAD_WIN = "https://github.com/Kingrane/Desklin/releases/latest/download/Desklin.exe";
 const DOWNLOAD_MAC = "https://github.com/Kingrane/Desklin/releases/latest/download/Desklin-macos-arm64.zip";
 const GITHUB_URL = "https://github.com/Kingrane/Desklin";
