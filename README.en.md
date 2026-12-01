@@ -1,115 +1,64 @@
-# Desklin
+<p align="center">
+  <img src="docs/logo.svg" width="88" height="88" alt="Desklin">
+</p>
 
-[Русский](README.md) | **English**
+<h1 align="center">Desklin</h1>
 
-A tiny pet for the Windows and macOS desktop: it sits on top of your windows, jumps, watches the cursor with its eyes and occasionally says something in a speech bubble. Click it to get a phrase, drag it to move it somewhere else.
+<p align="center">
+  A pet that lives on top of your windows.<br>
+  A native Rust window, ~10 MB of RAM, no installer.
+</p>
 
-## Quick start in 30 seconds
+<p align="center">
+  <a href="https://github.com/Kingrane/Desklin/releases/latest"><img src="https://img.shields.io/github/v/release/Kingrane/Desklin?label=release" alt="Release"></a>
+  <img src="https://img.shields.io/badge/Windows-10%2F11-4a9eff" alt="Windows 10/11">
+  <img src="https://img.shields.io/badge/macOS-arm64-8e8e93" alt="macOS arm64">
+  <img src="https://img.shields.io/badge/Rust-Win32-d97a3f" alt="Rust">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2e9e5b" alt="MIT"></a>
+</p>
 
-**Windows**
+<p align="center">
+  <a href="README.md">Русский</a> | <b>English</b>
+</p>
 
-1. Download `Desklin.exe` from **Releases** and run it.
-2. If Windows SmartScreen warns that the file is unsigned, click **"More info"** → **"Run anyway"**.
-3. Drop a `.zip`, a pet folder, a `.gif` or a `.png` onto the pet — the new friend appears in the list right away.
+---
 
-**macOS**
+It sits above every window, jumps when clicked, follows the cursor with its eyes and occasionally says something in a speech bubble. No Electron, no WebView — a thin Win32 layer (AppKit on macOS) and its own renderer.
 
-1. Download `Desklin-macos-arm64.zip` from **Releases** and unpack it.
-2. Drag `Desklin.app` into **Applications** and launch it with a double click.
-3. The first launch is blocked by macOS: the app is not signed with a paid Apple certificate. Right-click `Desklin.app` → **"Open"** → **"Open"** — this is needed once.
-4. Pets are added with **"Import from Codex"** in the menu bar icon menu.
+## Download
 
-That's it. No installer needed.
+| Platform | File |
+| --- | --- |
+| **Windows 10/11** | [`Desklin.exe`](https://github.com/Kingrane/Desklin/releases/latest/download/Desklin.exe) · [portable build](https://github.com/Kingrane/Desklin/releases/latest/download/Desklin-windows-x64-portable.zip) |
+| **macOS (Apple Silicon)** | [`Desklin-macos-arm64.zip`](https://github.com/Kingrane/Desklin/releases/latest/download/Desklin-macos-arm64.zip) |
+
+Windows SmartScreen may warn about an unsigned build: **"More info"** → **"Run anyway"**.
+On macOS the first launch is blocked — right-click `Desklin.app` → **"Open"**, once.
+
+## What it does
+
+- 🐾 **Lives on top** — a layered window; transparent pixels let clicks through.
+- 👆 **Reacts** — a jump and a phrase on click, drag it with the mouse.
+- 👀 **Watches the cursor** — 16 gaze directions for Codex v2 pets.
+- 🎒 **Takes pets** — drop a `.zip`, a folder, a `.gif`, a `.png` or a `.webp`.
+- 🧩 **Codex compatible** — v1 and v2 without conversion, plus one-click import.
+- 🪶 **Light** — a single `.exe`, about 10 MB of RAM at rest.
+
+Three pets are built in: **Ryzhik**, **Monitorchik** and **Utya**. Phrases and pets are plain files you can edit by hand.
 
 ## Where the data lives
 
-- **Windows, normal run:** `%APPDATA%\Desklin\` — this is where `config.json`, `phrases.txt` and the `pets/` folder are stored.
-- **Windows, portable mode:** put an empty `portable.txt` file next to `Desklin.exe`. Then `config.json`, `phrases.txt` and `pets/` are stored next to the program.
-- **macOS:** `~/Library/Application Support/Desklin/` — the same `config.json`, `phrases.txt` and `pets/`.
-
-**Releases** include a ready-made `Desklin-windows-x64-portable.zip`: it already contains `portable.txt`, so the data stays inside the unpacked folder. The exact paths are always shown in the settings window.
-
-## What it can do
-
-- A transparent window with animation and a jump on click.
-- Dragging the pet with the mouse.
-- Random phrases in a speech bubble; the phrase list can be edited in the settings.
-- Eye tracking of the cursor for Codex v2 pets.
-- Choosing a pet from the tray or in the settings.
-- Starting with Windows (Windows only).
-- Adding pets by dropping files and folders onto the cat or into the settings window (Windows only).
-- Bringing the pet back on screen if a monitor was disconnected or the resolution changed.
-- "Lock (click-through)" mode: the pet does not get in the way of your work.
-- Hiding the pet to the tray and an optional single-instance mode.
-
-On macOS the pet can be dragged with the mouse, changed in the settings and hidden to the tray; file drag-and-drop and autostart are not implemented there yet.
-
-## Built-in pets
-
-Three pets are included. You can pick any of them in the settings, the right-click menu or the tray:
-
-- **Ryzhik** — a ginger cat that breathes and blinks.
-- **Monitorchik** — a tiny computer with a screen, scanlines and a `^_^` face.
-- **Utya** — a yellow rubber duck that sways and bounces.
-
-All three are built into the app and available right after launch — no files in `pets/` are needed for them.
-
-## Pet formats
-
-- **Codex v1/v2** — a folder or ZIP with `spritesheet.webp` (or `.png`) and, optionally, `pet.json`.
-- **A single Codex spritesheet** — `.webp` or `.png` sized `1536×1872` (v1) or `1536×2288` (v2). `pet.json` is optional.
-- **GIF** — an animated pet.
-- **PNG/WebP** — a static picture.
-
-After a drop the pet appears in the list and becomes active immediately. The `pets/` folder is just ordinary files: pets can be copied there by hand.
-
-## Codex compatibility
-
-Desklin is compatible with Codex v1 and v2 pets: a folder or ZIP with `spritesheet.webp` (or `.png`) can be dropped in without conversion. `pet.json` is optional, and for v2 the cursor-tracking frames work.
-
-In the settings click **"Import from Codex"**. The app searches for pets in `%USERPROFILE%\.codex`, `%APPDATA%` and `%LOCALAPPDATA%` with a depth limit. The folders it finds are copied to `pets/`, and a message tells you how many pets were added.
-
-If Codex is not found, the standard folder picker opens. You can also simply drag a folder with `spritesheet.webp` onto the pet or into the settings window.
-
-## Controls
-
-- **Left click** — a jump and a random phrase.
-- **Drag** — move the pet around the screen.
-- **Right click** — menu: bring back on screen, lock, hide, settings, choose a pet, the `pets/` folder, reload, exit.
-- **Double-click the tray icon** — settings; if the pet is hidden, it appears first.
-- **Tray** — the same actions as the menu, plus showing a hidden pet.
-
-## Phrases
-
-Phrases live in `phrases.txt` in the data folder, one per line. The settings have **"Save phrases"** and **"Reset to defaults"** buttons. Empty lines are ignored.
+`config.json`, `phrases.txt` and `pets/` live in `%APPDATA%\Desklin\`, or next to the program if `portable.txt` sits beside `Desklin.exe`. On macOS — `~/Library/Application Support/Desklin/`.
 
 ## Building
 
-Rust is required:
-
 ```powershell
 cargo build --release
 ```
 
-The local project configuration builds the GNU variant. For an MSVC build with a static CRT:
-
-```powershell
-$env:RUSTFLAGS = "-C target-feature=+crt-static"
-cargo build --release --target x86_64-pc-windows-msvc
-```
-
-The output file is `target\<triple>\release\desklin.exe`. You can rename it to `Desklin.exe`.
-
-On macOS the same sources build without the Windows platform dependencies:
-
-```bash
-cargo build --release
-```
-
-The output file is `target/release/desklin`.
-
-Pushing a `v*` tag makes GitHub Actions build `Desklin.exe`, `Desklin-windows-x64-portable.zip`, `SHA256SUMS.txt`, plus `Desklin-macos-arm64.zip` and `SHA256SUMS-macos.txt`.
+Windows: `target\x86_64-pc-windows-gnu\release\desklin.exe`. macOS: `target/release/desklin`.
+A `v*` tag makes CI build `Desklin.exe`, the portable zip, `Desklin-macos-arm64.zip` and checksums.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE).

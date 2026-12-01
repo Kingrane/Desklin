@@ -4,6 +4,7 @@
 /pets/
 *.pdb
 .DS_Store
+.multitool/
 task.md
 task2.md
 task3-landing.md

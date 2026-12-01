@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100" role="img" aria-label="Desklin">
+  <g fill="#8a5232">
+    <path d="M5 58 28 2 55 50Z"/>
+    <path d="M45 50 72 2 95 58Z"/>
+    <ellipse cx="50" cy="60" rx="46" ry="40"/>
+  </g>
+  <g fill="#f6b3be">
+    <path d="M14 53 29 12 48 49Z"/>
+    <path d="M52 49 71 12 86 53Z"/>
+  </g>
+  <ellipse cx="50" cy="60" rx="43" ry="36" fill="#f4a65e"/>
+  <g fill="#332a2a">
+    <ellipse cx="36" cy="58" rx="5.5" ry="7.5"/>
+    <ellipse cx="64" cy="58" rx="5.5" ry="7.5"/>
+  </g>
+  <g fill="#ffffff">
+    <ellipse cx="34.5" cy="55.5" rx="1.8" ry="1.8"/>
+    <ellipse cx="62.5" cy="55.5" rx="1.8" ry="1.8"/>
+  </g>
+  <path d="M46.5 66 53.5 66 50 70Z" fill="#d97a6a"/>
+</svg>
